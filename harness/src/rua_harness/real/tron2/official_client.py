@@ -278,7 +278,7 @@ class Tron2OfficialClient:
     def _set_gripper_openings(self, openings: dict[str, int], speed: int) -> dict[str, Any]:
         targets = {}
         for side, opening in openings.items():
-            targets.update({f"{side}_opening": opening, f"{side}_speed": speed})
+            targets.update({f"{side}_opening": opening, f"{side}_speed": speed, f"{side}_force": 50})
         data = self.request("request_set_limx_2fclaw_cmd", targets)["data"]
         if data.get("result") != "success" or data.get("success") is False:
             raise Tron2MotionRejection("Gripper", data)
