@@ -1053,15 +1053,15 @@ class Tron2RealSession(Session):
         self.rec.event(dict(kind="home", arms=offsets, steps=result.steps, **self.verdict))
         return result
 
-    def _gripper(self, arm, opening, *, speed=50) -> robot_results.Grip | SimpleNamespace:
+    def _gripper(self, arm, opening, *, speed=50, force=50) -> robot_results.Grip | SimpleNamespace:
         self._check_arm(arm)
-        if type(speed) is not int or not 0 <= speed <= 100:
-            raise Refused("speed must be an OEM integer in 0..100")
+        if any(type(v) is not int or not 0 <= v <= 100 for v in (speed, force)):
+            raise Refused("speed and force must be OEM integers in 0..100")
         native_opening = actions.opening(opening) if self._clock else round(100 * opening_of(opening))
         goal = native_opening / 100.0
         steps = GRIP_ACTIONS if self._clock else 1
         previous = self._arms[arm].opening if arm in self._arms else None
-        self._native("/gripper", {"side": arm, "opening": native_opening, "speed": speed}, cost=steps)
+        self._native("/gripper", {"side": arm, "opening": native_opening, "speed": speed, "force": force}, cost=steps)
         return self._grip_result(arm, goal, previous, self._after_motion(arm), steps)
 
     def _grip_result(self, arm, goal, previous, after, steps):
@@ -1303,8 +1303,8 @@ class Tron2RealSession(Session):
             f"The grasp point for this episode is {self._grasp_offset_mm} mm forward of the OEM SDK TCP. "
             "Pitch 0/yaw 0 points forward, pitch 90/yaw 0 points down with jaws along +Y/−Y. "
             "Angles are in degrees. Command the left or right arm explicitly. "
-            "Use robot.gripper(arm, opening, speed=50) separately. Opening 0 closed to 1 open. "
-            "Speed is an integer setting 0..100. "
+            "Use robot.gripper(arm, opening, speed=50, force=50) separately. Opening 0 closed to 1 open. "
+            "Speed and force are integer settings 0..100. "
             "State shows measured joints for both arms and the head, plus both arms' grasp points and openings. "
             "The head has RGB-D. Each wrist has RGB and uses depth when present in the snapshot. "
             "Soft fingertips may hold at zero opening. Verify grasp visually across a small lift. "

@@ -467,7 +467,7 @@ class Tron2RealSessionTest(TestCase):
                     # Public snapshot with the device identifier removed.
                     self.assertEqual(
                         hashlib.sha256(prompt.encode()).hexdigest(),
-                        "fe356c57cbf5c72a7ece6c0b659285683311edfec5bb3657a730f291c1e401ce",
+                        "f75d36e2c64f9d2549c669a1c7612b8655fd9b10df1e90ad07c8ec3a114940e8",
                     )
 
     def test_prompt_choice_is_independent_of_grasp_offset(self):
@@ -684,7 +684,7 @@ class Tron2RealSessionTest(TestCase):
         pictures = []
         self.session._attach = lambda *args: pictures.append(args)
         for goal in (.7, .5, .38):
-            grip = self.call("gripper", "left", goal, speed=15)
+            grip = self.call("gripper", "left", goal, speed=15, force=20)
             self.assertIsNone(grip.holding)
             self.assertIn("Grasp unverified", str(grip))
             self.call("look", "head")
@@ -1402,7 +1402,7 @@ class Tron2RealSessionTest(TestCase):
         self.assertEqual(new.views, list(self.live.CAMERAS))
         self.assertEqual(new.id, old.id)
         self.assertFalse(robot.measure(old.masks["head"]).found)
-        robot.gripper("left", .5, speed=25)
+        robot.gripper("left", .5, speed=25, force=30)
         state = robot.state()
         self.assertEqual(state.left.gripper, .5)
         self.assertEqual(state.left.goal, .5)
@@ -1518,7 +1518,7 @@ class Tron2RealSessionTest(TestCase):
         self.assertEqual((result.step_s, result.steps, result.steps_left), (.04, 3, 97))
         robot.image("head")
         self.assertGreater(self.captures, before)
-        grip = robot.gripper("left", .5, speed=5)
+        grip = robot.gripper("left", .5, force=12, speed=5)
         self.assertEqual(grip.steps, 12)
         self.assertEqual(grip.steps_left, robot.state().steps_left)
         self.assertEqual(robot.task.steps_left, 85)
