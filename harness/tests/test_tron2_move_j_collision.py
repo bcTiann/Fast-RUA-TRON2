@@ -368,7 +368,9 @@ class LimXTransportTest(TestCase):
             self.assertEqual(result["grip_reply"]["result"], "success")
             self.assertEqual([c.args[0] for c in self.client.request.call_args_list],
                              ["request_movel", "request_set_limx_2fclaw_cmd"])
-            self.assertEqual(self.client.request.call_args.args[1]["left_opening"], 47)
+            self.assertEqual(self.client.request.call_args.args[1], {
+                "left_opening": 47, "left_speed": 50, "left_force": 50,
+            })
             sleep.assert_called_once()
 
     @patch("rua_harness.real.tron2.bridge.sleep")

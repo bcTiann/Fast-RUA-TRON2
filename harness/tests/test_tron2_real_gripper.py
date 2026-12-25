@@ -117,7 +117,7 @@ class Tron2RealGripperTest(TestCase):
         with patch.object(bridge, "_claw_reading"), patch.object(bridge, "_wait_for_claw"):
             bridge.gripper(self.claw_request)
         client.request.assert_called_once_with("request_set_limx_2fclaw_cmd", {
-            "right_opening": 0, "right_speed": 35,
+            "right_opening": 0, "right_speed": 35, "right_force": 50,
         })
 
     def test_encoder_changes_do_not_decide_holding(self):
