@@ -157,27 +157,3 @@ For Fast-RUA research, see the [original paper](https://arxiv.org/abs/2612.06021
 - LimX robot description · [License](harness/src/rua_harness/assets/tron2/DACH_TRON2A/LICENSE) and [asset credits](harness/src/rua_harness/assets/tron2/DACH_TRON2A/THIRD_PARTY_NOTICES.md)
 
 </details>
-
-## Stacking oranges · 真机叠橘子
-
-[![TRON2 · 叠橘子](assets/tron2/stack.webp)](https://github.com/bcTiann/Fast-RUA-TRON2/raw/refs/heads/tron2/assets/tron2/stack.mp4)
-
-[![TRON2 · 叠橘子](assets/tron2/place.webp)](https://github.com/bcTiann/Fast-RUA-TRON2/raw/refs/heads/tron2/assets/tron2/place.mp4)
-
-### Demo command · 演示命令
-
-> **Live robot motion · 真机动作**
-> Complete the [setup and read-only checks](docs/tron2.md) first. This command enables arm and gripper motion.
-> 请先完成[部署和只读验收](docs/tron2.md)。下方命令会驱动真机双臂和夹爪。
-
-```bash
-./harness/scripts/tron2/run.sh run \
-  --prompt tron2 \
-  --motion-backend limx \
-  --grasp-offset-mm 30 \
-  --max-turns 50 \
-  --images-max 20 \
-  --record \
-  --task-name stack-oranges-tron2 \
-  --instruction 'First observe both oranges and decide which one would make a more stable base. Gently pick up the other orange and stack it on top of the chosen base. Both oranges are delicate. Use low gripper speed and low force. Gradually reduce the gripper opening in small increments. As soon as both fingertips make light contact, STOP closing and attempt a small test lift. Only tighten slightly if the orange actually slips or fails to lift. Maintain the successful opening during transport. Lift the held orange higher than the base orange before moving horizontally. Align it directly above the center of the base orange. Slowly descend vertically in small increments, using fresh camera views to visually estimate the gap between the two oranges. As soon as they appear to be lightly touching, and the estimated height of base orange is very close to the estimated bottom height of the holding orange, STOP descending and gently open the gripper without pressing downward. Withdraw vertically and verify that the oranges remain stacked before calling finish.'
-```
