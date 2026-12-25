@@ -18,3 +18,9 @@ datasets/
 *.bin
 *.mp4
 .DS_Store
+
+# TRON2 local recordings, calibration and downloaded meshes
+/output/
+/harness/src/rua_harness/assets/tron2/*/meshes/
+/harness/src/rua_harness/assets/tron2/*/urdf/
+MUJOCO_LOG.TXT

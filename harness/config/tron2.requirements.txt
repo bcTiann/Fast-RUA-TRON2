@@ -1,0 +1,11 @@
+# TRON2 camera and SDK bridge tools and the pinned Fast-RUA perception runtime.
+# Keep this environment separate from the Linux simulation and vLLM hosts.
+httpx==0.28.1
+msgpack==1.2.3
+mujoco==3.5.0
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+pillow==13.0.0
+scipy==1.15.3
+websocket-client==1.9.2
+imageio-ffmpeg==0.6.0

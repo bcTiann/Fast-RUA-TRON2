@@ -1,8 +1,18 @@
+# Fast-RUA for TRON2
+
+Community integration of [Fast-RUA](https://github.com/roboterax/Fast-RUA/tree/172d879) with the LimX TRON2 dual-arm robot. The TRON2 adapter adds RGB-D observation, a physical robot bridge, motion previews, and episode replay. The upstream project documentation follows below.
+
+**[TRON2 setup and read-only checks · 双臂真机部署与只读验收](docs/tron2.md)**
+
+Use the `tron2` branch. Bring your own calibration, robot access, model weights and, for LimX previews, a compatible planner. No device credentials, firmware, or experiment recordings are distributed. The robot bridge can command physical motion when you omit `--check`.
+
+---
+
 <div align="center">
 
 # <img src="assets/logo.svg" width="32" height="42" align="absmiddle" alt="" /> Fast-RUA: Post-Training a Real-Time Robot-Use Agent
 
-Official repository for **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"](https://arxiv.org/abs/2612.06021)**.
+Upstream paper **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"](https://arxiv.org/abs/2612.06021)**.
 
 [![arXiv: 2612.06021](assets/badges/arxiv.svg)](https://arxiv.org/abs/2612.06021)
 [![Project Page](assets/badges/project-page.svg)](https://roboterax.github.io/Fast-RUA/)

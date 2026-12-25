@@ -62,6 +62,28 @@ class Stop(Exception):
 Dispatch = Callable[[str, tuple, dict], Any]
 
 
+def _cell_isolation(proxy: str, workspace: Path) -> list[str]:
+    """Opt-in TRON2 isolation on Linux hosts without Landlock. Only wrap model cells."""
+    tool = Path.home() / ".local/share/fast-rua-tron2/bin/bwrap"
+    if not proxy.startswith("rua_harness.real.tron2.") or not tool.is_file():
+        return []
+    command = [str(tool), "--unshare-all", "--die-with-parent", "--cap-drop", "ALL", "--dev", "/dev"]
+    paths = ["/usr", "/lib", "/lib64", "/etc/ld.so.cache", sys.prefix, sys.base_prefix,
+             str(ROOT / "src/rua_harness")]
+    # uv's Python symlink may point via an unversioned alias outside the venv.
+    exe = Path(sys.executable)
+    while exe.is_symlink():
+        exe = exe.parent / exe.readlink()
+        alias = exe.parent.parent
+        if alias.resolve() == Path(sys.base_prefix).resolve():
+            paths.append(str(alias))
+    for path in dict.fromkeys(paths):
+        if Path(path).exists():
+            command.extend(["--ro-bind", path, path])
+    command.extend(["--bind", str(workspace), str(workspace), "--remount-ro", "/", "--chdir", str(workspace)])
+    return command
+
+
 class Kernel:
     def __init__(self, workspace: Path, dispatch: Dispatch, *, cpu_s: float = 120.0, idle_s: float = 150.0,
                  total_s: float = 1800.0, python: str | None = None, proxy: str = DEFAULT_PROXY,
@@ -98,8 +120,9 @@ class Kernel:
             "MKL_NUM_THREADS": "2",
             "TMPDIR": str(self.workspace),
         }
+        isolation = _cell_isolation(self.proxy, self.workspace)
         self.proc = subprocess.Popen(
-            [self.python, "-I", "-B", "-c", BOOT, str(theirs.fileno()), str(self.workspace), str(ROOT / 'src'),
+            [*isolation, self.python, "-I", "-B", "-c", BOOT, str(theirs.fileno()), str(self.workspace), str(ROOT / 'src'),
              str(self.cpu_s), self.proxy],
             pass_fds=(theirs.fileno(),), env=env, cwd=str(self.workspace), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=open(self.workspace.parent / "worker.err", "ab"),
@@ -116,6 +139,9 @@ class Kernel:
         if msg[0] != "ready":
             raise RuntimeError(f"the cell worker sent {msg[0]!r} instead of 'ready'")
         self.sandbox_note = str(msg[2]) if len(msg) > 2 else ""
+        if isolation:
+            # The worker can send ready only after bwrap successfully mounted its private root.
+            self.sandbox_note = "bubblewrap: files limited to runtime and workspace; " + self.sandbox_note
         self.log({"kind": "worker_start", "pid": msg[1], "start": self.starts, "sandbox": self.sandbox_note})
 
     def close(self) -> None:

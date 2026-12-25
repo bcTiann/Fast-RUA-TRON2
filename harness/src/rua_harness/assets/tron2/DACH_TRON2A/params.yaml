@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 LimX Dynamics Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+# Source: limxdynamics/tron2_manipulation_controller @ 469d7b0676576f9a9fb3e1989340c48ea77f734e
+# Tron2_controller/install/etc/tron2_manipulation_config/params.yaml
+# Source SHA-256: d36d9c19ed81ba99f9ff965100cef7487e3b4c037416c4461a714497626ffb57
+# Extracted the seven keys used by CaP-X's MuJoCo direct_motor backend.
+kp:
+  abad_joint: 620
+  hip_joint: 620
+  yaw_joint: 600
+  knee_joint: 600
+  wrist_yaw_joint: 500
+  wrist_pitch_joint: 400
+  wrist_roll_joint: 350
+kd:
+  abad_joint: 12
+  hip_joint: 12
+  yaw_joint: 15
+  knee_joint: 15
+  wrist_yaw_joint: 10
+  wrist_pitch_joint: 10
+  wrist_roll_joint: 10
+head_kp:
+  yaw_joint: 300.0
+  pitch_joint: 300.0
+head_kd:
+  yaw_joint: 11.0
+  pitch_joint: 11.0
+head_web_v: 0.001
+soft_limit: 1.0
+servoJ_max_vel: 3.0

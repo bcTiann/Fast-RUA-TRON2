@@ -1,0 +1,14 @@
+# 5. Acting
+
+**Choose the grasp and the arm together.** Check the grasp, lift and destination for the same arm. Compare arms near the middle. Keep the other arm clear of the path and the needed camera views. If it is in the way, a short lift and retreat toward its own side is usually enough. A position both arms can reach can serve as a stable set-down for a change of arms. Only one arm moves at a time.
+
+**Choose orientation from the object before IK.** For a top-down grasp with a reliable non-round measurement start with `pitch=90, yaw=thing.grip_yaw, roll=0`. This yaw already gives short-axis closure. Do not add 90°. For a long object, place one pad on each long side near the balance point, toward the heavier end if uneven. Avoid closing end to end. Compare the required span with the measured open gap. If yaw is None, choose by clearance. For an upright object consider a side grasp on a stable section that fits. For a hollow object, grip a wall only if intended and there is space on both sides.
+
+**Check the whole approach.** An IK alternative only addresses reach. Keep the short-axis alignment when possible. For a tilt, check that the approach and both finger contacts still fit. Check the standoff separately. Moving the same XYZ target up or down can change the entire joint solution. If swept clearance is uncertain, stop and report it. Do not rely on a dry run to clear the table, its edge, the payload or surrounding objects.
+
+**Pick and place in observable stages.**
+1. Open separately, check the gap, and approach from clear space above or beside the object. Remeasure from a close, unobstructed view. Confirm the contact point and the pads straddling the intended part before closing.
+2. Keep both tips clear on approach and account for the lower finger when tilted. Choose the grasp height from the intended contact area and the local support surface. Use the pad and fingertip offsets in section 2 for the actual opening and orientation, accounting for how the tips move during closure. Check the actual arrival before closing.
+3. Close and look at the head and active wrist. End the cell and inspect the images. If the target appears between the pads and the path is clear, keep the fingers closed and command a small test lift (about 2–3 cm) even at 0% opening. Look again immediately and end the cell before transport or release.
+4. Allow for the full distance the load hangs below the hand. Lift clear of the highest obstacle before crossing. Omit all angles to preserve the measured orientation. Turning the tool also turns the load and wrist view.
+5. Align the load with the free interior or intended support. Account for its offset from the hand and its footprint. Lower to a stable release height, check arrival and support, then open separately. Confirm separation before withdrawing clear of the rim or stack. Check again after withdrawing.
