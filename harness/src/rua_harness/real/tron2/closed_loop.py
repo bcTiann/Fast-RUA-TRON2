@@ -399,13 +399,13 @@ def _run(args: argparse.Namespace) -> int:
     with ExitStack() as stack:
         preview = None
         if args.motion_backend == "limx":
-            from .mac_preview import MacPreview, preview_runtime
+            from .mac_preview import preview_runtime
+            from .preview_service import SharedPreview
 
             folder = preview_runtime()
             if folder is not None:
-                print("LimX preview · starting Mac ARM64 Linux ...", file=sys.stderr, flush=True)
-                preview = stack.enter_context(MacPreview(folder))
-                print("LimX preview · Mac ARM64 ready", file=sys.stderr, flush=True)
+                preview = SharedPreview(folder)
+                print(f"LimX preview · Mac ARM64 {preview.status}", file=sys.stderr, flush=True)
             else:
                 print("LimX preview · worker QEMU", file=sys.stderr, flush=True)
         recorder = None
@@ -459,6 +459,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(prog="python -m rua_harness.real.tron2", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    preview = commands.add_parser("preview", help="Manage the offline Mac planning VM")
+    preview.add_argument("action", choices=("start", "status", "stop"))
     run = commands.add_parser("run", help="Connect the Wi-Fi robot to the Linux episode")
     run.add_argument("--worker-host", default="A100")
     run.add_argument("--bridge-port", type=int, default=48711, help="Remote loopback port on the worker")
@@ -491,6 +493,15 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--api-base", default=_DEFAULT_API_BASE)
 
     args = parser.parse_args(argv)
+    if args.command == "preview":
+        from .mac_preview import preview_runtime
+        from .preview_service import control
+
+        folder = preview_runtime()
+        if folder is None:
+            parser.error("Mac ARM64 preview is not configured")
+        print(control(folder, args.action))
+        return 0
     if args.command == "calibrate-table":
         from .calibration import Tron2Calibration
         from .live import capture_live

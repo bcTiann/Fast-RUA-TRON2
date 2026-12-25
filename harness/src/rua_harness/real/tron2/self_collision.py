@@ -71,15 +71,32 @@ def swing_curve(points) -> tuple[float, float]:
     return float(np.linalg.norm(deviation, axis=1).max()), float(max(0., dip))
 
 
-def _arm_gap(corners):
-    """Sample the TRON2 centre lines at <=2 cm spacing as in Fast-RUA link_points."""
-    from scipy.spatial.distance import cdist
-
-    # The longest link (including the tool) is shorter than 40 cm.
+def _trajectory_gap(corners):
+    """Exact minimum over the same 20 subdivisions per link, across all frames."""
+    # Bound each link pair by the distance between its axis-aligned boxes.
+    # Only the advisory metric uses pruning. All contacts have already been checked.
+    best = np.inf
     t = np.arange(20) / 20.
-    points = (corners[:, :-1, None] + np.diff(corners, axis=1)[:, :, None] * t[None, None, :, None])
-    a, b = np.concatenate([points.reshape(2, -1, 3), corners[:, -1:]], axis=1)
-    return float(np.sqrt(cdist(a, b, "sqeuclidean").min()))
+    for start in range(0, len(corners), 512):
+        c = corners[start:start + 512]
+        lo = np.minimum(c[:, :, :-1], c[:, :, 1:])
+        hi = np.maximum(c[:, :, :-1], c[:, :, 1:])
+        gap = np.maximum(lo[:, 0, :, None] - hi[:, 1, None], lo[:, 1, None] - hi[:, 0, :, None])
+        np.maximum(gap, 0., out=gap)
+        lower = np.einsum('...i,...i->...', gap, gap)
+        # An endpoint pair provides an attainable upper bound.
+        diff = c[:, 0, :, None] - c[:, 1, None]
+        best = min(best, np.einsum('...i,...i->...', diff, diff).min())
+        frames, left, right = np.nonzero(lower <= best + 1e-14)
+        for i in range(0, len(frames), 256):
+            sl = slice(i, i + 256)
+            def points(side, idx):
+                a = c[frames[sl], side, idx[sl]]
+                b = c[frames[sl], side, idx[sl] + 1]
+                return np.concatenate((a[:, None] + (b - a)[:, None] * t[:, None], b[:, None]), axis=1)
+            delta = points(0, left)[:, :, None] - points(1, right)[:, None, :]
+            best = min(best, np.einsum('...i,...i->...', delta, delta).min())
+    return float(np.sqrt(best))
 
 
 class MoveJRefused(RuntimeError):
@@ -237,7 +254,10 @@ class Tron2MoveJCollisionCheck:
             states[:, :14] = samples
             axes = np.asarray([model.joint(n).id for n in self._joint_names[:14]]).reshape(2, 7)
             wrists = [self._wrists[a] for a in ("left", "right")]
-            nearest = float("inf")
+            corners = np.empty((len(samples), 2, 8, 3))
+            tip_offset = grasp - [0., 0., .02]
+            wrist_ids = np.asarray(wrists)
+            anchors = axes.ravel()
         curve = np.empty((segments + 1, 3)) if path else None
         trace = path.trace if path else None
         if trace is not None:
@@ -271,9 +291,9 @@ class Tron2MoveJCollisionCheck:
                 overlap = self._check_pose(data, q, fraction)
             if samples is not None:
                 # Advisory centre-line distance, independent of mesh contacts.
-                tips = data.xpos[wrists] + data.xmat[wrists].reshape(2, 3, 3) @ (grasp - [0., 0., .02])
-                corners = np.concatenate([data.xanchor[axes], tips[:, None, :]], axis=1)
-                nearest = min(nearest, _arm_gap(corners))
+                corners[sample, :, :7] = data.xanchor.take(anchors, axis=0).reshape(2, 7, 3)
+                corners[sample, :, 7] = (data.xpos.take(wrist_ids, axis=0)
+                                         + data.xmat.take(wrist_ids, axis=0).reshape(2, 3, 3) @ tip_offset)
             if path:
                 tip_overlap = max(tip_overlap, overlap)
                 point = data.xpos[wrist] + data.xmat[wrist].reshape(3, 3) @ grasp
@@ -296,7 +316,7 @@ class Tron2MoveJCollisionCheck:
             trace.centers, trace.rotations, trace.fingertips = curve, rotations, tips
         # Retain path geometry for offline logs only. Both modes use the same collision checks.
         off, dip = swing_curve(curve)
-        return {**({"arm_gap_m": nearest} if samples is not None else {}), "off_m": off, "dip_m": dip, "samples": segments + 1,
+        return {**({"arm_gap_m": _trajectory_gap(corners)} if samples is not None else {}), "off_m": off, "dip_m": dip, "samples": segments + 1,
                 "table_radius_m": radius, "tip_overlap_m": tip_overlap}
 
     def _soft_tip_contact(self, data, contact, arm_geom):
@@ -320,6 +340,13 @@ class Tron2MoveJCollisionCheck:
         current = {} if departing is not None else None
         data.qpos[self._sdk_qpos] = q16
         mujoco.mj_fwdPosition(model, data)
+        # The measured table can overlap the stationary stand. Check the bulk
+        # geom IDs first to avoid creating a Python object for each ignored pair.
+        # A frame without arm contacts also ends any previous separation allowance.
+        if data.ncon == 0 or not self._arm_geoms[data.contact.geom].any():
+            if departing is not None:
+                departing.clear()
+            return 0.
         tip_overlap = 0.
         deepest = None
         for contact in data.contact:

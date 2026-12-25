@@ -1,4 +1,4 @@
-"""One offline, networkless Apple Virtualization guest per LimX episode."""
+"""One offline, networkless Apple Virtualization guest for LimX planning."""
 
 from __future__ import annotations
 

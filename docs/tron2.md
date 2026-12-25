@@ -97,3 +97,15 @@ LimX 后端需要自备兼容的离线规划程序。仓库只提供调用适配
 ```bash
 PYTHONPATH=harness/src ~/fast-rua-runtime/python/bin/python3 -m pytest -q -rs harness/tests/test_tron2_isolation.py
 ```
+
+### Mac 常驻离线规划
+
+首次使用 LimX 后端并选中 Mac 预览时，启动一个 ARM64 Linux 虚拟机。任务结束后只保留离线规划服务。后续任务复用同一运行目录的虚拟机，通过本机用户专用 Unix 套接字串行调用。服务没有机器人控制接口，不随系统启动，不自动重发失败的请求。更换运行文件前请先停止服务。
+
+```bash
+./harness/scripts/tron2/run.sh preview status
+./harness/scripts/tron2/run.sh preview start
+./harness/scripts/tron2/run.sh preview stop
+```
+
+Linux 工作进程仍逐帧执行 MuJoCo 自碰撞和桌面检查。只有通过检查的路径才批量统计双臂中心线间距。该统计量用于提示，不能代替网格碰撞判断。规划器的缓存只在单次任务内使用，每次命中仍用当前头部、夹爪和桌面重新检查。
