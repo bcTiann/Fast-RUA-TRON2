@@ -12,7 +12,7 @@ Motion - uses steps; each call returns when the motion is done:
 | `robot.goto(..., dry_run=True)` | only checks: reachable or not, path, steps, and whether it comes next to the other arm; nothing moves | Move |
 | `robot.goto(..., contact=True)` | for a press, push or insertion meant to meet resistance: it is not stopped early and does not raise `Blocked` | Move |
 | `robot.goto(..., gentle=True)` | no faster middle on long moves, for loads that slip or swing when moved fast (tall, top-heavy, hanging or loosely held) | Move |
-| `robot.gripper(arm, opening, *, speed=50)` | 'open', 'close' or 0..1 (1 requests full opening, about 7.93 cm between the pad centers). Optional speed is an integer from 0 to 100. Compare pictures before and after a small test lift to verify the grasp. | Grip |
+| `robot.gripper(arm, opening, *, speed=50, force=50)` | 'open', 'close' or 0..1 (1 requests full opening, about 7.93 cm between the pad centers). Optional speed and gripping force are integers from 0 to 100. Compare pictures before and after a small test lift to verify the grasp. | Grip |
 | `robot.home(arm='both')` | lifts (if low) and swings back to the start pose; grippers unchanged | Homing |
 | `robot.wait(n)` | holds everything still for n steps (n <= 200) | Waited |
 

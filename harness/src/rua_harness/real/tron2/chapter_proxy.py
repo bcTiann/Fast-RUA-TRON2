@@ -55,9 +55,9 @@ class _Grip(Grip):
 
 
 class Robot(NativeRobot):
-    def gripper(self, arm, opening, *, speed=50):
-        """Command opening 0..1, open or close. Optional OEM speed is an integer 0..100."""
-        grip = super().gripper(arm, opening, speed=speed)
+    def gripper(self, arm, opening, *, speed=50, force=50):
+        """Command opening 0..1, open or close. Optional OEM speed and force are integers 0..100."""
+        grip = super().gripper(arm, opening, speed=speed, force=force)
         return _Grip(**vars(grip)) if getattr(grip, "steps_left", None) is not None else grip
 
     def state(self):
