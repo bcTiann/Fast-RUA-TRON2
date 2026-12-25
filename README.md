@@ -1,249 +1,183 @@
 # Fast-RUA for TRON2
 
-Community integration of [Fast-RUA](https://github.com/roboterax/Fast-RUA/tree/172d879) with the LimX TRON2 dual-arm robot. The TRON2 adapter adds RGB-D observation, a physical robot bridge, motion previews, and episode replay. The upstream project documentation follows below.
+**Unofficial community integration · TRON2 双臂真机社区适配版** · [@bcTiann](https://github.com/bcTiann)
 
-**[TRON2 setup and read-only checks · 双臂真机部署与只读验收](docs/tron2.md)**
+<details>
+<summary><strong>简体中文 · 架构、代码改动与快速开始</strong></summary>
 
-Use the `tron2` branch. Bring your own calibration, robot access, model weights and, for LimX previews, a compatible planner. No device credentials, firmware, or experiment recordings are distributed. The robot bridge can command physical motion when you omit `--check`.
+**本仓库是 [@bcTiann](https://github.com/bcTiann) 独立维护的非官方社区适配版。** 它将 [Fast-RUA](https://github.com/roboterax/Fast-RUA) 接入逐际动力 TRON2 双臂机器人。模型发布与训练资料请参阅上游项目。
 
----
+[部署与只读验收](docs/tron2.md) · [机器人接口](harness/prompts/tron2/03_api.md) · [任务提示词](harness/prompts/tron2/)
 
-<div align="center">
+## 相比上游，改动在哪里？
 
-# <img src="assets/logo.svg" width="32" height="42" align="absmiddle" alt="" /> Fast-RUA: Post-Training a Real-Time Robot-Use Agent
-
-Upstream paper **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"](https://arxiv.org/abs/2612.06021)**.
-
-[![arXiv: 2612.06021](assets/badges/arxiv.svg)](https://arxiv.org/abs/2612.06021)
-[![Project Page](assets/badges/project-page.svg)](https://roboterax.github.io/Fast-RUA/)
-[![Hugging Face](assets/badges/huggingface.svg)](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935)
-[![ModelScope](assets/badges/modelscope.svg)](https://www.modelscope.cn/collections/haodong123/Fast-RUA)
-
-</div>
-
-## News
-
-- **[2026-12-07]** We released the simulation Action SFT dataset **Fast-RUA-SFT-Action** (33,932 train + 255 val concise decision turns across LIBERO/LIBERO-PRO, RoboCasa, RoboTwin 2.0, and RoboDojo) on [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) and [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action), along with the unified episode-to-SFT exporter (`sft/scripts/export_episodes_to_sft.py`).
-- **[2026-12-07]** We released **Fast-RUA-Qwen4-35B-A3B-SFT** on [Hugging Face](https://huggingface.co/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) and [ModelScope](https://www.modelscope.cn/models/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT), with a higher RoboLab success rate and less than half the median inference latency of **Fast-RUA-27B-SFT**.
-- **[2026-12-05]** We open-sourced the full Fast-RUA training/inference codebase and released all 5 model checkpoints (**27B-RL**, **27B-Real**, **27B-SFT**, **9B-SFT**, **4B-SFT**) on [Hugging Face](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935) and [ModelScope](https://www.modelscope.cn/collections/haodong123/Fast-RUA).
-- **[2026-12-04]** Our [paper](https://arxiv.org/abs/2612.06021) and [project page](https://roboterax.github.io/Fast-RUA/) are now available.
-
-## Overview
-
-We introduce **Fast-RUA**, a locally deployable robot-use agent built on an open-source Qwen model (**Qwen3.8-27B**).
-Fast-RUA combines dedicated **3D perception tools**, **supervised fine-tuning on concise expert traces**, and **reinforcement learning in simulation** to make robot-use decisions in real time.
-
-- **Real-time decisions.** The agent produces tool calls in less than one second.
-- **Efficient post-training.** The LIBERO training curve reaches **88.76%** success after **30 RL updates in about 10 hours**.
-- **Zero-shot transfer.** On held-out RoboLab tasks, LIBERO RL improves success from **42.1% after SFT to 50.8%**. Fast-RUA also transfers zero-shot to long-horizon, real-world tasks.
-
-<p align="center">
-  <a href="https://roboterax.github.io/Fast-RUA/assets/paper/fast-rua-overview.webp"><img src="https://roboterax.github.io/Fast-RUA/assets/paper/fast-rua-overview.webp" alt="Fast-RUA overview: simulation post-training, efficient robot-use decisions, and transfer to a physical robot." width="100%"></a>
-</p>
-
-See the [project page](https://roboterax.github.io/Fast-RUA/) for the method, experiments, and robot demonstrations.
-
-## Features
-
-- **Full SFT + Online RL Infrastructure for Different VLM Backbones**: End-to-end SFT and online RL post-training infrastructure supporting multiple VLM backbones and model scales (**Qwen3.8-27B**, **Qwen3.5-9B**, **Qwen3.5-4B**), designed to extend cleanly to additional VLM foundation models.
-- **Unified 3D Perception & Control Harness (`harness/`)**: Shared Python 3D perception and control interface supporting multiple simulation environments and physical robot deployment.
-- **Real-Time Local Serving (`serving/`)**: Production-ready local vLLM (`serve_vllm.sh`) and optional `<1 s` DFlash2 speculative decoding (`serve_dflash.py`) with a local capture gateway (`local_gateway.py`).
-
-## Repository Structure
+本分支基于 [Fast-RUA `172d879`](https://github.com/roboterax/Fast-RUA/tree/172d879753d07ed73526185e2f9de4a3bc79bb11)，在已有的 Franka 和 URAI 适配器旁新增了 [`real/tron2/`](harness/src/rua_harness/real/tron2/)。每轮如何请求模型、运行模型生成的代码、把结果交回模型，仍沿用[上游任务循环](harness/src/rua_harness/runtime/episode.py)。训练代码和原有机器人适配器保持不变。
 
 ```text
-Fast-RUA/
-├── harness/        # 3D perception & control Python harness (`src/rua_harness`, SAM3, prompts, sim & FR3 backends)
-├── sft/            # Concise robot-use SFT + 50:50 VQA co-training, data preparation, DeepSpeed configs
-├── rl/             # Online GRPO RL & LIBERO/RoboLab evaluation launchers
-├── serving/        # Local standard vLLM (default) & optional <1s DFlash2 speculative serving, gateway
-├── src/            # Core distributed RL, rollout & environment engine (`fast_rua`)
-├── 3rdparty/       # Third-party RL patches (verl, LMCache)
-├── scripts/        # Environment installation, checkpoint export & Ray cluster utilities
-├── examples/       # Base model training & benchmark evaluation examples
-└── docs/           # Installation and quickstart guides
+harness/
+├── config/tron2.requirements.txt       # Mac 端依赖
+├── prompts/tron2/                     # 六章提示词与机器人接口说明
+├── scripts/tron2/
+│   ├── run.sh                         # 从 Mac 启动任务
+│   ├── start_a100.sh                  # 启动 vLLM 推理服务
+│   ├── start_sam3.sh                  # 启动 SAM3 分割服务
+│   ├── fetch_mujoco_assets.py          # 下载和校验机器人网格
+│   └── fast_rua_dashboard.py           # 回看模型回复、动作和录像
+├── src/rua_harness/
+│   ├── assets/tron2/                  # 机器人模型与网格清单
+│   ├── kernel/host.py                 # 改动 · 可选的 Bubblewrap 隔离
+│   ├── runtime/episode.py             # 沿用 · 上游任务循环
+│   └── real/
+│       ├── __init__.py                # 改动 · 仅补充模块说明
+│       ├── franka/                    # 沿用
+│       ├── urai/                      # 沿用
+│       └── tron2/                     # 新增 · TRON2 真机适配
+│           ├── closed_loop.py         # 连接 Mac 桥接服务与 Linux 任务进程
+│           ├── chapter_proxy.py       # 暴露给模型的机器人接口
+│           ├── real_session.py        # 分发视觉、状态和运动调用
+│           ├── live.py                # 头部和双腕 RGB-D 采集
+│           ├── calibration.py         # 相机标定和坐标变换
+│           ├── observer.py            # 用分割和深度估算三维位置
+│           ├── ik.py                  # 关节逆解
+│           ├── limx_motion.py         # LimX 运动请求
+│           ├── bridge.py              # Mac 端与真机通信
+│           └── recording.py           # 任务录像
+└── tests/test_tron2_*.py              # TRON2 回归测试
 ```
 
-## Model Checkpoints
+上游已有的 Python 文件只改了两个。[kernel/host.py](harness/src/rua_harness/kernel/host.py) 为缺少 Landlock 的 Linux 主机增加可选的 Bubblewrap 隔离方式，只作用于 TRON2 模型代码，继续使用 seccomp。[real/__init__.py](harness/src/rua_harness/real/__init__.py) 只补充了一行模块说明。
 
-All Fast-RUA checkpoints are released in standard Hugging Face `safetensors` format (with `config.json` and tokenizer/processor files) on both **Hugging Face** ([Fast-RUA Collection](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935)) and **ModelScope** ([Fast-RUA Collection](https://www.modelscope.cn/collections/haodong123/Fast-RUA)):
+## 模型说“测量橘子”时，系统做了什么？
 
-| Model | Backbone | Training Stage | Hugging Face | ModelScope |
-| :--- | :--- | :--- | :--- | :--- |
-| **Fast-RUA-27B-RL** *(Recommended — Sim)* | Qwen3.8-27B | SFT + Online GRPO RL (LIBERO, 44 updates) | [Haodong082399/Fast-RUA-27B-RL](https://huggingface.co/Haodong082399/Fast-RUA-27B-RL) | [haodong123/Fast-RUA-27B-RL](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-RL) |
-| **Fast-RUA-27B-Real** *(Recommended — Real FR3)* | Qwen3.8-27B | SFT + Custom Simulation Environments (for real FR3) | [Haodong082399/Fast-RUA-27B-Real](https://huggingface.co/Haodong082399/Fast-RUA-27B-Real) | [haodong123/Fast-RUA-27B-Real](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-Real) |
-| **Fast-RUA-27B-SFT** | Qwen3.8-27B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-27B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-27B-SFT) | [haodong123/Fast-RUA-27B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-SFT) |
-| **Fast-RUA-Qwen4-35B-A3B-SFT** | Qwen4-35B-A3B | Concise SFT + 50:50 VQA Co-Training | [zhide730/Fast-RUA-Qwen4-35B-A3B-SFT](https://huggingface.co/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) | [zhide730/Fast-RUA-Qwen4-35B-A3B-SFT](https://www.modelscope.cn/models/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) |
-| **Fast-RUA-9B-SFT** | Qwen3.5-9B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-9B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-9B-SFT) | [haodong123/Fast-RUA-9B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-9B-SFT) |
-| **Fast-RUA-4B-SFT** | Qwen3.5-4B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-4B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-4B-SFT) | [haodong123/Fast-RUA-4B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-4B-SFT) |
+1. 模型在 Linux 隔离环境里调用 `robot.measure("orange")`。
+2. Linux 任务进程向 Mac 请求相机画面。SAM3 在图像里圈出橘子，视觉模块再结合深度和相机标定，估算橘子的三维位置。
+3. 测量结果交回模型，供下一轮决策。要移动机械臂，模型还需要单独调用 `robot.goto(...)` 等接口，由 Mac 与真机通信。
 
-> **Note on Real-Robot Checkpoint (`Fast-RUA-27B-Real`)**: Compared with the simulation benchmark checkpoints (`Fast-RUA-27B-SFT` / `Fast-RUA-27B-RL`), the real-robot checkpoint extends the SFT stage with **11 custom-built simulation task families** aligned with physical Franka Research 3 camera viewpoints, kinematics, and long-horizon real-world tasks — see [`docs/real_robot.md`](docs/real_robot.md) for the full task list and FR3 deployment guide.
+实测部署中，Fast-RUA 27B 和 SAM3 共用**一张 80 GB A100**。Mac 通过 SSH 直连 Linux 服务器。使用 LimX 轨迹预览时，可在 Mac 上运行另行准备的规划程序。
 
-- **3D Perception Backbone**: [SAM3 (`facebook/sam3`)](https://huggingface.co/facebook/sam3) (required for `robot.find` / `robot.measure` in `harness/`).
+## 快速开始
+
+安装 [uv](https://docs.astral.sh/uv/) 后，先在本地检查命令行入口。以下命令不会连接机器人。
 
 ```bash
-# Download from Hugging Face
-huggingface-cli download Haodong082399/Fast-RUA-27B-RL --local-dir ./checkpoints/Fast-RUA-27B-RL
-
-# Or download from ModelScope
-modelscope download --model haodong123/Fast-RUA-27B-RL --local_dir ./checkpoints/Fast-RUA-27B-RL
+git clone https://github.com/bcTiann/Fast-RUA-TRON2.git
+cd Fast-RUA-TRON2
+uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requirements.txt python -V
+./harness/scripts/tron2/run.sh run --help
 ```
 
-## Quick Start
+按照[部署指南](docs/tron2.md)配置 Linux 任务环境、模型权重、真机连接和相机标定。使用六章提示词需指定 `--prompt tron2`，省略时沿用早期的 `v1`。运动后端默认为 `move-j`，使用 LimX 预览时指定 `--prompt tron2 --motion-backend limx`。
 
-### 1. SFT Training (`sft/`)
+**首次连接真机请使用 `run --check`**，该模式只观察并禁用运动。去掉 `--check` 后，程序可以向真机发送机械臂和夹爪指令。
 
-Download our released simulation Action SFT dataset (**Fast-RUA-SFT-Action**: [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) | [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action)) or prepare your own (`train.jsonl`, `val.jsonl`, `train.index.jsonl`) with an optional filtered VQA teacher snapshot (`answers.jsonl`, `answers.index`, `source.json`), then launch DeepSpeed ZeRO-2 training:
+## 来源与许可
+
+引用 Fast-RUA 研究成果时，请参阅[原论文](https://arxiv.org/abs/2612.06021)及[上游引用格式](https://github.com/roboterax/Fast-RUA#citation)。
+
+- Fast-RUA · [Apache 2.0](LICENSE) 和 [声明](NOTICE)
+- 源自 CaP-X 的 TRON2 适配器 · [MIT](harness/src/rua_harness/real/tron2/LICENSE)
+- 逐际动力机器人模型 · [许可](harness/src/rua_harness/assets/tron2/DACH_TRON2A/LICENSE) 和 [模型来源](harness/src/rua_harness/assets/tron2/DACH_TRON2A/THIRD_PARTY_NOTICES.md)
+
+</details>
+
+<details>
+<summary><strong>English · Architecture, upstream changes and quick start</strong></summary>
+
+**Unofficial community integration by [@bcTiann](https://github.com/bcTiann).** This project connects [Fast-RUA](https://github.com/roboterax/Fast-RUA) to a physical LimX TRON2 dual-arm robot. It is maintained independently of the Fast-RUA authors and LimX Dynamics.
+
+[Deployment guide (Chinese)](docs/tron2.md) · [Robot API](harness/prompts/tron2/03_api.md) · [Task prompts](harness/prompts/tron2/)
+
+## What changed from upstream?
+
+Starting from [Fast-RUA `172d879`](https://github.com/roboterax/Fast-RUA/tree/172d879753d07ed73526185e2f9de4a3bc79bb11), this branch adds [`real/tron2/`](harness/src/rua_harness/real/tron2/) alongside the existing Franka and URAI adapters. It reuses the upstream [episode loop](harness/src/rua_harness/runtime/episode.py) and leaves the training code and existing robot adapters unchanged.
+
+```text
+harness/
+├── config/tron2.requirements.txt       # Mac dependencies
+├── prompts/tron2/                     # Six prompt chapters and robot API
+├── scripts/tron2/
+│   ├── run.sh                         # Launch a task from the Mac
+│   ├── start_a100.sh                  # Start vLLM inference
+│   ├── start_sam3.sh                  # Start SAM3 segmentation
+│   ├── fetch_mujoco_assets.py          # Fetch and verify robot meshes
+│   └── fast_rua_dashboard.py           # Review replies, actions and video
+├── src/rua_harness/
+│   ├── assets/tron2/                  # Robot models and mesh manifests
+│   ├── kernel/host.py                 # Modified · optional Bubblewrap isolation
+│   ├── runtime/episode.py             # Unchanged · upstream episode loop
+│   └── real/
+│       ├── __init__.py                # Modified · documentation only
+│       ├── franka/                    # Unchanged
+│       ├── urai/                      # Unchanged
+│       └── tron2/                     # New · TRON2 hardware adapter
+│           ├── closed_loop.py         # Connect the Mac bridge and Linux worker
+│           ├── chapter_proxy.py       # Model-facing robot API
+│           ├── real_session.py        # Dispatch vision, state and motion calls
+│           ├── live.py                # Head and wrist RGB-D capture
+│           ├── calibration.py         # Calibration and coordinate transforms
+│           ├── observer.py            # Estimate 3D positions from masks and depth
+│           ├── ik.py                  # Inverse kinematics
+│           ├── limx_motion.py         # LimX motion requests
+│           ├── bridge.py              # Mac-side robot communication
+│           └── recording.py           # Episode recording
+└── tests/test_tron2_*.py              # TRON2 regression tests
+```
+
+Only two existing Python files changed. [kernel/host.py](harness/src/rua_harness/kernel/host.py) optionally launches TRON2 model code inside Bubblewrap on Linux hosts without Landlock. The worker still applies seccomp. [real/__init__.py](harness/src/rua_harness/real/__init__.py) adds a documentation entry only.
+
+## How one observation works
+
+1. The model calls `robot.measure("orange")` in an isolated Python session on Linux.
+2. The worker requests camera frames from the Mac bridge. SAM3 locates the object in the images. Depth and calibration turn the selected pixels into a 3D estimate.
+3. The result returns to the model for its next decision. Motion requires a separate call such as `robot.goto(...)`. The Mac handles robot communication.
+
+The tested setup runs Fast-RUA 27B and SAM3 on **one 80 GB A100**. The Mac connects directly to the Linux host via SSH. LimX previews can run locally on the Mac with a separately supplied planner.
+
+## Getting started
+
+With [uv](https://docs.astral.sh/uv/) installed, run this local CLI check. It does not connect to a robot.
 
 ```bash
-export MODEL_PATH=/path/to/Qwen3.8-27B
-export DATA_DIR=/path/to/action-sft-dataset
-export TEACHER_DATA=/path/to/vqa-teacher-answer8k   # optional: enables 50:50 VQA co-training
-export OUTPUT_DIR=./runs/fast-rua-qwen27b-sft
-
-# Dry-run dataset & supervision boundary check (no GPU required)
-bash sft/scripts/run_sft_qwen27b.sh --check-data
-
-# Launch multi-GPU DeepSpeed ZeRO-2 SFT (Qwen3.8-27B)
-bash sft/scripts/run_sft_qwen27b.sh
-
-# Optional: Qwen3.5-4B (2x8 GPUs) or Qwen3.5-9B (4x8 GPUs)
-bash sft/scripts/run_sft_qwen35.sh 4B   # or: 9B
+git clone https://github.com/bcTiann/Fast-RUA-TRON2.git
+cd Fast-RUA-TRON2
+uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requirements.txt python -V
+./harness/scripts/tron2/run.sh run --help
 ```
 
-See [`sft/README.md`](sft/README.md) for dataset formatting, VQA teacher preparation, and 4B/9B/27B training details.
+Follow the [deployment guide](docs/tron2.md) to set up the Linux worker, model weights, robot connection and camera calibration. For the six-part prompts, select `--prompt tron2`. The default is the earlier `v1`. The motion backend defaults to `move-j`. For LimX previews use `--prompt tron2 --motion-backend limx`.
 
-### 2. Online RL Training (`rl/`)
+**First hardware check** — Use `run --check` for observation with motion disabled. Omitting `--check` allows physical arm and gripper commands.
 
-Start the [SAM3](https://github.com/facebookresearch/sam3) 3D perception service ([checkpoint](https://huggingface.co/facebook/sam3)) and launch online GRPO RL across all four [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) suites:
+## Credits and licenses
+
+For Fast-RUA research, see the [original paper](https://arxiv.org/abs/2612.06021) and [upstream citation](https://github.com/roboterax/Fast-RUA#citation).
+
+- Fast-RUA · [Apache 2.0](LICENSE) and [notices](NOTICE)
+- TRON2 adapter from CaP-X · [MIT](harness/src/rua_harness/real/tron2/LICENSE)
+- LimX robot description · [License](harness/src/rua_harness/assets/tron2/DACH_TRON2A/LICENSE) and [asset credits](harness/src/rua_harness/assets/tron2/DACH_TRON2A/THIRD_PARTY_NOTICES.md)
+
+</details>
+
+## Stacking oranges · 真机叠橘子
+
+[![TRON2 · 叠橘子](assets/tron2/stack.webp)](https://github.com/bcTiann/Fast-RUA-TRON2/raw/refs/heads/tron2/assets/tron2/stack.mp4)
+
+[![TRON2 · 叠橘子](assets/tron2/place.webp)](https://github.com/bcTiann/Fast-RUA-TRON2/raw/refs/heads/tron2/assets/tron2/place.mp4)
+
+### Demo command · 演示命令
+
+> **Live robot motion · 真机动作**
+> Complete the [setup and read-only checks](docs/tron2.md) first. This command enables arm and gripper motion.
+> 请先完成[部署和只读验收](docs/tron2.md)。下方命令会驱动真机双臂和夹爪。
 
 ```bash
-pip install -r harness/requirements.txt
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
-
-export MODEL=/path/to/fast-rua-sft-checkpoint
-export WORK_DIR=/path/to/fast-rua-work
-export RUA_HARNESS_BENCH=libero   # or libero_robotiq
-
-bash rl/scripts/run_rl_libero.sh
-```
-
-See [`rl/README.md`](rl/README.md) for multi-node rollout setup (`rl/scripts/start_rollout_node.sh`).
-
-### 3. LIBERO Evaluation
-
-Evaluate a trained checkpoint across the four LIBERO suites using distributed evaluation (`rl/scripts/eval_libero.sh`) or single-episode harness evaluation:
-
-```bash
-# Distributed evaluation across LIBERO suites
-MODEL=/path/to/fast-rua-checkpoint \
-WORK_DIR=/path/to/fast-rua-work \
-RUA_HARNESS_BENCH=libero \
-EPISODES=src/fast_rua/envs/rua_harness/configs/libero_all_val.json \
-  bash rl/scripts/eval_libero.sh
-
-# Or run a single episode against a local vLLM + gateway endpoint (see RoboLab section below)
-OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.benches.run \
-  --bench libero --task libero_spatial_t0 --seed 0 --profile libero \
-  --python /path/to/libero-env/bin/python \
-  --set api_base=http://127.0.0.1:48710/v1 --set model=fast-rua-qwen27b \
-  --set responses=false --set stream=false --set sam3_url=http://127.0.0.1:18300
-```
-
-### 4. RoboLab Evaluation (2 Seeds)
-
-Zero-shot transfer evaluation on held-out **[RoboLab](https://github.com/NVlabs/RoboLab)-120** across **2 seeds (`seed=0` and `seed=1`, 120 tasks × 2 seeds = 240 episodes)**:
-
-```bash
-# 1) Start SAM3 perception service + local vLLM server (set DRAFT_MODEL=... for optional <1s DFlash2)
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
-
-MODEL_PATH=/path/to/fast-rua-checkpoint \
-SERVED_NAME=fast-rua-qwen27b \
-CUDA_VISIBLE_DEVICES=0,1 PORT=18080 \
-  bash serving/serve_vllm.sh
-
-python3 serving/local_gateway.py \
-  --port 48710 --model fast-rua-qwen27b \
-  --upstream http://127.0.0.1:18080/v1/chat/completions
-
-# 2) Run RoboLab evaluation across 2 seeds (seed=0 and seed=1)
-for SEED in 0 1; do
-  OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.benches.run \
-    --bench robolab --task BananaInBowlTask \
-    --seed "$SEED" --height-seed "$SEED" \
-    --python /path/to/robolab-env/bin/python \
-    --set api_base=http://127.0.0.1:48710/v1 --set model=fast-rua-qwen27b \
-    --set responses=false --set stream=false --set sam3_url=http://127.0.0.1:18300
-done
-```
-
-For full 240-episode sweeps across all 120 tasks (listed in [`robolab_val.json`](src/fast_rua/envs/rua_harness/configs/robolab_val.json)) with seeds `0` and `1`, queue `robolab <TaskName> 0` and `robolab <TaskName> 1` into `harness/scripts/bench_batch.sh`.
-
-### 5. Real-Robot Testing (Franka FR3)
-
-Deploy locally on a physical **Franka Research 3 + Robotiq 2F-85** arm using `harness/src/rua_harness/real/franka/` (copy [`harness/config/fr3.example.json`](harness/config/fr3.example.json) and [`harness/config/franka.settings.example.json`](harness/config/franka.settings.example.json) for your calibrated rig; optional task skills for the 7 paper real-world tasks live in `harness/skills/franka/`):
-
-```bash
-# 1) Start SAM3 + local model server (standard vLLM by default, or optional <1s DFlash2) + gateway
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
-
-python3 serving/serve_dflash.py \
-  --model /path/to/fast-rua-checkpoint \
-  --draft-model /path/to/Qwen3.8-27B-DFlash2 \
-  --served-model-name fast-rua-qwen27b \
-  --gpu 0 --port 18080
-
-python3 serving/local_gateway.py \
-  --port 48710 --model fast-rua-qwen27b \
-  --upstream http://127.0.0.1:18080/v1/chat/completions
-
-# 2) Read-only camera & safety check (no robot motion)
-PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --robot-config harness/config/fr3.local.json --check
-
-# 3) Live real-robot execution (press 'q' or Ctrl+C to stop safely)
-OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --allow-motion --manual-stop \
-  --robot-config harness/config/fr3.local.json \
-  --config harness/config/franka.settings.example.json \
-  --task-skill write_whiteboard_math \
-  --task "Solve the equation on the whiteboard and write the answer."
-```
-
-See [`docs/real_robot.md`](docs/real_robot.md) for the full list of custom SFT simulation tasks in `Fast-RUA-27B-Real`, calibration, and the 7 real-world task skills, and [`serving/README.md`](serving/README.md) for standard [vLLM](https://github.com/vllm-project/vllm) vs. optional DFlash2 serving options.
-
-## TODO
-
-- [x] Release full SFT, online RL, local serving, and real-robot FR3 harness code
-- [x] Release Fast-RUA model checkpoints (`27B-RL`, `27B-Real`, `27B-SFT`, `9B-SFT`, `4B-SFT`) on Hugging Face and ModelScope
-- [ ] Explore and support additional open-source VLM foundation backbones with our SFT + RL infrastructure
-
-## Acknowledgements & License
-
-This repository is licensed under the **Apache License 2.0** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
-
-We gratefully acknowledge the open-source projects that made Fast-RUA possible:
-- Our distributed RL training and rollout codebase builds upon **[PEAR](https://github.com/mit-han-lab/pear)** (MIT-Han-Lab).
-- Our 3D perception and control harness architecture builds upon **[HexaShell](https://github.com/HexaFuture/HexaShell)**.
-- We also thank the teams behind **[Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B)**, **[vLLM](https://github.com/vllm-project/vllm)**, **[SAM3](https://github.com/facebookresearch/sam3)**, **[verl](https://github.com/volcengine/verl)**, **[LMCache](https://github.com/LMCache/LMCache)**, **[LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)**, **[LIBERO-PRO](https://github.com/Zxy-MLlab/LIBERO-PRO)**, **[RoboDojo](https://github.com/RoboDojo-Benchmark/RoboDojo)**, **[RoboTwin 2.0](https://github.com/RoboTwin-Platform/RoboTwin)**, **[RoboCasa](https://github.com/robocasa/robocasa)**, and **[RoboLab](https://github.com/NVlabs/RoboLab)**.
-
-## Citation
-
-If you find Fast-RUA useful in your research, please cite our [paper](https://arxiv.org/abs/2612.06021)
-([BibTeX](CITATION.bib)):
-
-```bibtex
-@misc{guo2026fastrua,
-  title = {Fast-RUA: Post-Training a Real-Time Robot-Use Agent},
-  author = {Yanjiang Guo and Haodong Yan and Zhide Zhong and Tun Ban and
-            Xiang Ji and Chenxin Liu and Yichen Liu and Qingzhou Lu and
-            Yibo Ma and Chengming Shi and Qingyuan Yang and Puzhen Yuan and
-            Shunkai Zhou and Xiang Zhu and Haoang Li and Jianyu Chen},
-  year = {2026},
-  eprint = {2612.06021},
-  archivePrefix = {arXiv},
-  primaryClass = {cs.RO},
-  url = {https://arxiv.org/abs/2612.06021}
-}
+./harness/scripts/tron2/run.sh run \
+  --prompt tron2 \
+  --motion-backend limx \
+  --grasp-offset-mm 30 \
+  --max-turns 50 \
+  --images-max 20 \
+  --record \
+  --task-name stack-oranges-tron2 \
+  --instruction 'First observe both oranges and decide which one would make a more stable base. Gently pick up the other orange and stack it on top of the chosen base. Both oranges are delicate. Use low gripper speed and low force. Gradually reduce the gripper opening in small increments. As soon as both fingertips make light contact, STOP closing and attempt a small test lift. Only tighten slightly if the orange actually slips or fails to lift. Maintain the successful opening during transport. Lift the held orange higher than the base orange before moving horizontally. Align it directly above the center of the base orange. Slowly descend vertically in small increments, using fresh camera views to visually estimate the gap between the two oranges. As soon as they appear to be lightly touching, and the estimated height of base orange is very close to the estimated bottom height of the holding orange, STOP descending and gently open the gripper without pressing downward. Withdraw vertically and verify that the oranges remain stacked before calling finish.'
 ```
