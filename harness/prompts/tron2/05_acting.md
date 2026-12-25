@@ -25,7 +25,7 @@ The gripper:
 - A full-open request (1) typically gives a measured opening of 0.94 when empty, about 7.93 cm
   between the pad centers. Estimate the gap from the measured opening (0.5 → 4.25 cm,
   0.6 → 5.11 cm, 0.8 → 6.80 cm). You can set a partial opening and specify
-  `speed` and `force` independently (integers from 0 to 100).
+  `speed` (an integer from 0 to 100).
 - It is position-controlled: `'close'` squeezes whatever is between the pads and keeps squeezing
   while the arm moves. An opening wider than the object does not hold it. Carry things closed.
 - After closing, `holding` None does not mean you missed. The soft fingertips can hold an object

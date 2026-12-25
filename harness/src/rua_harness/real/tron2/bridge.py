@@ -177,7 +177,7 @@ class _Bridge:
                     delay = monotonic() - started
                     try:
                         claw = self.client.request("request_set_limx_2fclaw_cmd", {
-                            key: grip, side + "_speed": 50, side + "_force": 50})["data"]
+                            key: grip, side + "_speed": 50})["data"]
                         if claw.get("result") == "success" and claw.get("success") is not False:
                             self._wait_for_claw(key, grip, before)
                     except (OSError, RuntimeError, KeyError, TypeError, ValueError, WebSocketException) as exc:
@@ -239,10 +239,9 @@ class _Bridge:
         native = {
             f"{side}_opening": request.get("opening"),
             f"{side}_speed": request.get("speed", 50),
-            f"{side}_force": request.get("force", 50),
         }
         if any(type(value) is not int or not 0 <= value <= 100 for value in native.values()):
-            raise ValueError("opening, speed, and force use the OEM integer units")
+            raise ValueError("opening and speed use the OEM integer units")
         with self.sdk_lock:
             key = f"{side}_opening"
             before = self._claw_reading(key, _CLAW_READ_TIMEOUT_S)

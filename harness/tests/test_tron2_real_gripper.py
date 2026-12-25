@@ -85,7 +85,7 @@ class Tron2RealGripperTest(TestCase):
 
                 # The dashboard reads native SDK percentages from these same records.
                 self.assertEqual(self.events[-1]["request"], {"side": "left", "opening": target,
-                                                               "speed": 50, "force": 50})
+                                                               "speed": 50})
                 self.assertEqual(self.claw_request, self.events[-1]["request"])
                 self.assertEqual(self.states[-1]["grippers"]["left_opening"], measured)
                 self.assertNotIn("holding", self.states[-1]["left"])
@@ -95,15 +95,15 @@ class Tron2RealGripperTest(TestCase):
         from rua_harness.real.tron2.tron2_proxy import Robot
 
         robot = Robot(self.session.dispatch)
-        robot.gripper("right", .7, speed=40, force=70)
-        self.assertEqual(self.claw_request, dict(side="right", opening=70, speed=40, force=70))
-        robot.gripper("left", "close", force=0)
-        self.assertEqual(self.claw_request, dict(side="left", opening=0, speed=50, force=0))
+        robot.gripper("right", .7, speed=40)
+        self.assertEqual(self.claw_request, dict(side="right", opening=70, speed=40))
+        robot.gripper("left", "close")
+        self.assertEqual(self.claw_request, dict(side="left", opening=0, speed=50))
         robot.gripper("right", "open", speed=100)
-        self.assertEqual(self.claw_request, dict(side="right", opening=100, speed=100, force=50))
+        self.assertEqual(self.claw_request, dict(side="right", opening=100, speed=100))
         for invalid in (True, 101, -1, .4):
             with self.assertRaises(CallFailed):
-                robot.gripper("left", .5, force=invalid)
+                robot.gripper("left", .5, speed=invalid)
         self.assertEqual(self.session.step, 3)
 
     def test_bridge_passes_selected_arm_to_sdk(self):
@@ -113,11 +113,11 @@ class Tron2RealGripperTest(TestCase):
         client = Mock()
         client.request.return_value = {"data": {"result": "success"}}
         bridge = _Bridge(None, client, None, [], False)
-        self.session.dispatch("gripper", ("right", "close"), dict(speed=35, force=68))
+        self.session.dispatch("gripper", ("right", "close"), dict(speed=35))
         with patch.object(bridge, "_claw_reading"), patch.object(bridge, "_wait_for_claw"):
             bridge.gripper(self.claw_request)
         client.request.assert_called_once_with("request_set_limx_2fclaw_cmd", {
-            "right_opening": 0, "right_speed": 35, "right_force": 68,
+            "right_opening": 0, "right_speed": 35,
         })
 
     def test_encoder_changes_do_not_decide_holding(self):
@@ -144,11 +144,11 @@ class Tron2RealGripperTest(TestCase):
         with TemporaryDirectory() as directory:
             kernel = Kernel(Path(directory) / "workspace", self.session.dispatch, proxy=self.session.proxy)
             try:
-                result = kernel.run("g = robot.gripper('right', 'close', speed=40, force=70)\nprint(g, g.opening, g.holding)")
+                result = kernel.run("g = robot.gripper('right', 'close', speed=40)\nprint(g, g.opening, g.holding)")
             finally:
                 kernel.close()
         self.assertIsNone(result.error)
-        self.assertEqual(self.claw_request, dict(side="right", opening=0, speed=40, force=70))
+        self.assertEqual(self.claw_request, dict(side="right", opening=0, speed=40))
         self.assertIn("Grasp unverified", result.output)
         self.assertIn("0.01 None", result.output)
         self.assertNotRegex(result.output, "empty|did not close")
