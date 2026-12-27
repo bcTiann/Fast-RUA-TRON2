@@ -47,12 +47,19 @@ def _wait_for_frames_ready(marker):
 
 
 @pytest.mark.parametrize(
-    ("associated", "interrupted", "upload_fails"),
-    [(True, False, False), (True, True, False), (False, False, False), (True, False, True)],
-    ids=["episode", "ctrl-c", "local-fallback", "upload-error"],
+    ("associated", "interrupted", "upload_fails", "host", "should_upload"),
+    [
+        (True, False, False, "worker.invalid", True),
+        (True, True, False, "worker.invalid", True),
+        (False, False, False, "worker.invalid", False),
+        (True, False, True, "worker.invalid", True),
+        (True, False, False, "A100", False),
+        (True, True, False, "user@a100", False),
+    ],
+    ids=["episode", "ctrl-c", "local-fallback", "upload-error", "a100-local", "a100-ctrl-c"],
 )
 def test_recording_flushes_three_rgb_streams(
-    monkeypatch, tmp_path, capsys, associated, interrupted, upload_fails,
+    monkeypatch, tmp_path, capsys, associated, interrupted, upload_fails, host, should_upload,
 ):
     cv2 = pytest.importorskip("cv2")
     ffmpeg = pytest.importorskip("imageio_ffmpeg")
@@ -62,7 +69,6 @@ def test_recording_flushes_three_rgb_streams(
     packets = _camera_frames(cv2, ("head", "left_wrist", "right_wrist"), levels)
     marker = tmp_path / "producer-ready"
     profile = tmp_path / "profile.json"
-    host = "worker.invalid"
     repo = Path("project/Fast-RUA-TRON2")
     remote_out = Path("output/fast_rua/tron2_real")
     local_root = tmp_path / "recordings"
@@ -106,10 +112,10 @@ def test_recording_flushes_three_rgb_streams(
     assert movie.name == "recording.mp4"
     if associated:
         assert movie == local_root / episode.name / "recording.mp4"
-        assert uploads == [(movie, host, repo, episode)]
     else:
         assert movie.parent.name.startswith("capture-")
-        assert not uploads
+    assert uploads == ([(movie, host, repo, episode)] if should_upload else [])
+    assert ('"episode_recording"' in output.out) == (should_upload and not upload_fails)
 
     with closing(ffmpeg.read_frames(str(movie), pix_fmt="bgr24")) as reader:
         metadata = next(reader)

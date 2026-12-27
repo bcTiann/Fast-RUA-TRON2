@@ -49,7 +49,7 @@ Mac 负责三路 RGB-D、SDK、录像和桌面标定。Linux 负责加载本分�
 
 历史对照可用 `--prompt v1`、`v2`、`v2-a`。为复现实验，省略该选项仍使用 v1。六章版本请明确传入 `--prompt tron2`。
 
-回合记录写入 Linux 工作目录下的 `output/fast_rua/tron2_real/`。看板在同一目录树读取记录。Mac 加 `--record` 时还会保留本地录像。
+回合记录写入 Linux 工作目录下的 `output/fast_rua/tron2_real/`。看板在同一目录树读取记录。Mac 加 `--record` 时，录像保存到本机 `output/fast_rua/tron2_recordings/<episode>/recording.mp4`。使用默认的 `A100` 主机时只在本机保存录像，其他主机仍会收到录像副本。
 
 ## 单卡部署 / Single GPU deployment
 

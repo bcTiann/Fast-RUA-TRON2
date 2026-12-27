@@ -308,7 +308,9 @@ class EpisodeRecording:
             self._scratch.rename(destination)
             self._movie = destination / "recording.mp4"
             print(json.dumps({"recording": str(self._movie.resolve())}), flush=True)
-            if self.episode is not None:
+            # Keep A100 episode logs remote and the video on the recording Mac.
+            worker = self.host.rsplit("@", 1)[-1].casefold()
+            if self.episode is not None and worker != "a100":
                 _upload_recording(self._movie, host=self.host, repo=self.repo, episode=self.episode)
                 print(json.dumps({"episode_recording": str(self.episode / "recording.mp4")}), flush=True)
         except (OSError, subprocess.SubprocessError) as error:
