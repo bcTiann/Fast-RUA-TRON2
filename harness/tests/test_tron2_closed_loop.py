@@ -45,6 +45,9 @@ def test_symmetric_ik_rejects_move_p_before_startup():
     ("flags", "label", "grasp_offset_mm"),
     [
         ([], "real-task", 42),
+        (["--model", "qwen"], "real-task", 42),
+        (["--model", "inkling"], "real-task", 42),
+        (["--model", "inkling-2-mini", "--thinking"], "real-task", 42),
         (["--prompt", "tron2"], "real-task", 30),
         (["--prompt", "tron2", "--motion-backend", "limx", "--check"], "real-task", 30),
         (["--prompt", "tron2", "--images-max", "12", "--check"], "real-task", 30),
@@ -99,10 +102,13 @@ def test_episode_options_are_preserved_through_the_remote_worker_cli(
         assert args.dec22_feedback is ("--dec22-feedback" in flags)
         assert args.release_hint is ("--release-hint" in flags)
         assert args.thinking is ("--thinking" in flags)
+        inkling = any(name in flags for name in ("inkling", "inkling-2-mini"))
+        assert args.model == ("inkling-2-mini" if inkling else "fast-rua-qwen27b")
+        assert args.reasoning_effort == ("none" if inkling and not args.thinking else "high")
         if "--api-base" in flags:
             expected_api = flags[flags.index("--api-base") + 1]
         else:
-            port = 48712 if args.thinking else 48710
+            port = 48720 if inkling else (48712 if args.thinking else 48710)
             expected_api = f"http://127.0.0.1:{port}/v1"
         assert args.api_base == expected_api
         assert args.instruction == instruction
@@ -363,3 +369,40 @@ def test_calibrate_table_uses_camera_only_and_keeps_file_on_failure(tmp_path, mo
     monkeypatch.setattr(tabletop, "fit_table", failed)
     assert closed_loop.main(["calibrate-table"]) == 2
     assert path.read_bytes() == saved
+
+
+@pytest.mark.parametrize("wrong_model", [True, False])
+def test_inkling_preflight_uses_direct_vllm(wrong_model):
+    import httpx
+
+    def response(request):
+        assert str(request.url) == "http://127.0.0.1:48720/v1/models"
+        return httpx.Response(200, json={"data": [{"id": "other" if wrong_model else "inkling-2-mini"}]})
+
+    transport = httpx.MockTransport(response)
+    if wrong_model:
+        with pytest.raises(RuntimeError, match="inkling-2-mini"):
+            closed_loop._probe_gateway(closed_loop._INKLING_API_BASE, transport=transport)
+    else:
+        closed_loop._probe_gateway(closed_loop._INKLING_API_BASE, transport=transport)
+
+
+@pytest.mark.parametrize("flags", [
+    ["--model", "inklng"],
+    ["--model", "inkling", "--api-base", "http://localhost:48710/v1/"],
+    ["--model", "qwen", "--api-base", "http://127.0.0.1:48720/v1"],
+])
+def test_mismatched_models_are_rejected_before_startup(monkeypatch, flags):
+    monkeypatch.setattr(closed_loop, "_run", lambda _: pytest.fail("unexpected launch"))
+    with pytest.raises(SystemExit):
+        closed_loop.main(["run", "--instruction", "Observe", *flags])
+
+
+def test_inkling_offline_never_falls_back_to_qwen(monkeypatch, capsys):
+    def offline(command, **kwargs):
+        assert "probe --api-base http://127.0.0.1:48720/v1 --model inkling-2-mini" in command[-1]
+        return SimpleNamespace(returncode=2)
+
+    monkeypatch.setattr(closed_loop.subprocess, "run", offline)
+    assert closed_loop.main(["run", "--instruction", "Observe", "--model", "inkling"]) == 2
+    assert "robot was not connected" in capsys.readouterr().err

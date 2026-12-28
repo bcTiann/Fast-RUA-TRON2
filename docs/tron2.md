@@ -51,6 +51,26 @@ Mac 负责三路 RGB-D、SDK、录像和桌面标定。Linux 负责加载本分�
 
 回合记录写入 Linux 工作目录下的 `output/fast_rua/tron2_real/`。看板在同一目录树读取记录。Mac 加 `--record` 时，录像保存到本机 `output/fast_rua/tron2_recordings/<episode>/recording.mp4`。使用默认的 `A100` 主机时只在本机保存录像，其他主机仍会收到录像副本。
 
+## 按回合切换模型
+
+在原有的 `run.sh run` 命令中加上表内选项即可。省略 `--model` 时仍使用 Qwen。每回合只选择一次，服务需要预先启动。
+
+| 选项 | Linux 端模型 | 端口 | 思考模式 |
+| --- | --- | --- | --- |
+| `--model qwen` | fast-rua-qwen27b | 48710 | 关闭 |
+| `--model qwen --thinking` | fast-rua-qwen27b | 48712 | 开启 |
+| `--model inkling` | inkling-2-mini | 48720 | none（最低强度） |
+| `--model inkling --thinking` | inkling-2-mini | 48720 | high |
+
+Inkling 直接使用本机 vLLM 的 OpenAI 接口，需启动图像输入、Inkling 工具调用和推理解析器。Qwen 网关会覆写模型名，不可用于 Inkling。使用内置地址时，启动器会先检查模型，失败时终止任务。自定义服务可传 `--model <服务模型名> --api-base <地址>`。两个模型共用同一套 SAM3 测量服务，切换模型不会启动或停止 SAM3。
+
+以下命令在 Linux 工作机的仓库根目录检查模型，不连接机器人。Mac 上的 `run` 会通过 SSH 执行对应检查。
+
+```bash
+PYTHONPATH=harness/src ~/fast-rua-runtime/python/bin/python -m rua_harness.real.tron2 probe --model qwen
+PYTHONPATH=harness/src ~/fast-rua-runtime/python/bin/python -m rua_harness.real.tron2 probe --model inkling
+```
+
 ## 单卡部署 / Single GPU deployment
 
 工作站通过 SSH 直接访问 Linux 推理机。同一台 Linux 主机运行 Harness、网关、vLLM、SAM3 和回看看板。只将端口绑定到回环地址。录制文件及回合目录可能含相机图像和配置，请保持私有。

@@ -26,8 +26,39 @@ _PROFILE = Path("sp_vision/configs/robot_profile.json")
 _MODULE = "rua_harness.real.tron2.closed_loop"
 _DEFAULT_API_BASE = "http://127.0.0.1:48710/v1"
 _THINKING_API_BASE = "http://127.0.0.1:48712/v1"
+_INKLING_API_BASE = "http://127.0.0.1:48720/v1"
+_QWEN = "fast-rua-qwen27b"
+_INKLING = "inkling-2-mini"
 _WORKER_EXIT_S = 6.0
 _SSH_EXIT_S = 15.0
+
+
+def _model_args(parser):
+    parser.add_argument("--model", type=_nonempty, default=_QWEN,
+                        help="qwen (default), inkling, or a served model ID with --api-base")
+    parser.add_argument("--api-base", help="Override the worker-side model endpoint")
+    parser.add_argument("--thinking", action="store_true",
+                        help="Use Qwen thinking gateway or Inkling high reasoning effort")
+
+
+def _resolve_model(parser, args):
+    args.model = {"inkling": _INKLING, "qwen": _QWEN}.get(args.model, args.model)
+    args.reasoning_effort = "none" if args.model == _INKLING and not args.thinking else "high"
+    if args.api_base is None:
+        if args.model == _INKLING:
+            args.api_base = _INKLING_API_BASE
+        elif args.model == _QWEN:
+            args.api_base = _THINKING_API_BASE if args.thinking else _DEFAULT_API_BASE
+        else:
+            parser.error("Unknown model. Choose qwen or inkling, or specify --api-base for a custom model.")
+    args.api_base = args.api_base.rstrip("/")
+    local = args.api_base.replace("http://localhost:", "http://127.0.0.1:", 1)
+    if local in (_DEFAULT_API_BASE, _THINKING_API_BASE, _INKLING_API_BASE):
+        args.api_base = local
+    if args.api_base in (_DEFAULT_API_BASE, _THINKING_API_BASE) and args.model != _QWEN:
+        parser.error("The Qwen gateway overrides --model. Omit --api-base for automatic routing.")
+    if args.api_base == _INKLING_API_BASE and args.model != _INKLING:
+        parser.error("Port 48720 requires --model inkling.")
 
 
 def _episode_args(parser: argparse.ArgumentParser) -> None:
@@ -44,11 +75,7 @@ def _episode_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--task-name", type=_nonempty, help="Task label used by the episode record")
     parser.add_argument("--out", type=Path, default=Path("output/fast_rua/tron2_real"))
-    parser.add_argument("--api-base", help="Override the worker-side model gateway URL")
-    parser.add_argument(
-        "--thinking", action="store_true",
-        help="Request this episode's thinking gateway (default: off, worker port 48712 when enabled)",
-    )
+    _model_args(parser)
     parser.add_argument(
         "--symmetric-ik", action="store_true",
         help="Allow open-claw alternatives for MoveJ. The limx backend handles symmetry automatically",
@@ -65,7 +92,6 @@ def _episode_args(parser: argparse.ArgumentParser) -> None:
         "--release-hint", action="store_true",
         help="Explain how to release and verify fingertip separation on the task card.",
     )
-    parser.add_argument("--model", default="fast-rua-qwen27b")
     parser.add_argument(
         "--motion-backend", choices=("move-j", "move-p", "limx"), default="move-j",
         help="Use move-j (default), legacy move-p, or limx with --prompt tron2 for official MoveL/MoveP",
@@ -238,6 +264,7 @@ def _worker(args: argparse.Namespace) -> int:
         api_base=args.api_base,
         api_key_file="",
         model=args.model,
+        reasoning_effort=args.reasoning_effort,
         sam3_url=args.sam3_url,
         ladder=False,
         stream=False,
@@ -248,7 +275,7 @@ def _worker(args: argparse.Namespace) -> int:
         images_low=14 if args.prompt == CHAPTER_PROMPT and args.images_max == 20 else 8,
     )
     episode = RealEpisode(session, settings, args.out)
-    episode.rec.event({"kind": "inference_mode", "thinking_requested": args.thinking,
+    episode.rec.event({"kind": "inference_mode", "model": args.model, "thinking_requested": args.thinking,
                        "no_repeat_lift_hint": args.no_repeat_lift_hint,
                        "dec22_feedback": args.dec22_feedback, "release_hint": args.release_hint,
                        "prompt_version": args.prompt, "grasp_offset_mm": args.grasp_offset_mm})
@@ -338,6 +365,12 @@ def _probe_gateway(api_base, *, transport=None):
     with httpx.Client(timeout=3., trust_env=False, transport=transport) as client:
         try:
             config = client.get(api_base + "/models").raise_for_status().json()
+            if api_base == _INKLING_API_BASE:
+                if not any(item["id"] == _INKLING for item in config["data"]):
+                    raise RuntimeError(f"{stage} does not serve {_INKLING}")
+                return
+            if api_base in (_DEFAULT_API_BASE, _THINKING_API_BASE) and config["model"] != _QWEN:
+                raise RuntimeError(f"{stage} does not serve {_QWEN}")
             upstream = httpx.URL(config["upstream"])
             if (upstream.scheme != "http" or upstream.host not in {"127.0.0.1", "localhost", "::1"}
                     or not upstream.path.endswith("/chat/completions")):
@@ -353,9 +386,9 @@ def _probe_gateway(api_base, *, transport=None):
 
 def _preflight(args):
     # Custom OpenAI-compatible providers need not expose local_gateway metadata.
-    if args.api_base not in (_DEFAULT_API_BASE, _THINKING_API_BASE):
+    if args.api_base not in (_DEFAULT_API_BASE, _THINKING_API_BASE, _INKLING_API_BASE):
         return
-    command = _linux_command(args, "probe", "--api-base", args.api_base)
+    command = _linux_command(args, "probe", "--api-base", args.api_base, "--model", args.model)
     ssh = ["ssh", "-T", "-n", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes",
            "-o", "ConnectTimeout=6", "--", args.worker_host, command]
     print(f"Checking Fast-RUA gateway and model on {args.worker_host} ...", file=sys.stderr, flush=True)
@@ -490,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
     _episode_args(worker)
 
     probe = commands.add_parser("probe", help="Check the local gateway and its tunnel without opening a robot session")
-    probe.add_argument("--api-base", default=_DEFAULT_API_BASE)
+    _model_args(probe)
 
     args = parser.parse_args(argv)
     if args.command == "preview":
@@ -517,9 +550,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"Saved {TABLE_PATH} (base_Link centre Z {table.center[2]:.4f} m, radius {table.radius_m:.3f} m).")
         return 0
+    _resolve_model(parser, args)
     if args.command == "probe":
         try:
             _probe_gateway(args.api_base)
+            print(f"Ready: {args.model} at {args.api_base}")
         except RuntimeError as exc:
             print(f"Fast-RUA: {exc}", file=sys.stderr)
             return 2
@@ -536,8 +571,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--motion-backend limx requires --prompt tron2")
     if args.symmetric_ik and args.motion_backend == "move-p":
         parser.error("--symmetric-ik requires --motion-backend move-j or limx")
-    if args.api_base is None:
-        args.api_base = _THINKING_API_BASE if args.thinking else _DEFAULT_API_BASE
     try:
         if args.command == "worker" and not args.supervise_stdin:
             return _worker(args)
