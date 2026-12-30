@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import math
 import os
+import time
 from pathlib import Path
 import re
 from html import escape
@@ -19,7 +20,31 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[3]
 
 
-EPISODES = Path(__file__).resolve().parents[3] / "output/fast_rua/tron2_real"
+DATA = ROOT / "output/fast_rua"
+MIRROR = os.environ.get("FAST_RUA_MIRROR") == "1"
+EPISODES = DATA / ("tron2_wa800" if MIRROR else "tron2_real")
+
+
+def movie_for(episode):
+    local = DATA / "tron2_recordings" / episode.name / "recording.mp4"
+    return local if MIRROR and local.is_file() else episode / "recording.mp4"
+
+
+@st.fragment(run_every=5)
+def sync_badge():
+    last = read_json(DATA / ".viewer-sync.json").get("time", 0)
+    if time.time() - last < 45:
+        st.caption("●  wA800 已连接 · 录像保存在 Mac")
+    else:
+        st.caption("wA800 同步连接中 · 显示本地记录")
+
+
+@st.fragment(run_every=3)
+def wait_movie(episode):
+    if movie_for(episode).is_file():
+        st.rerun()
+    st.info("等待录像。使用 --record 启动时，任务结束后会自动显示。")
+
 CONTEXT_ENV = "FAST_RUA_CONTEXT_TOKENS"
 DEFAULT_CONTEXT_TOKENS = 32_768
 CAMERAS = ("head", "left_wrist", "right_wrist")
@@ -553,7 +578,7 @@ def cell_output(output: str) -> None:
 
 
 
-FOLDERS = {"tron2": "tron2", "v1": "tron2_v1", "v2": "tron2_v2", "v2-a": "tron2_v2_a"}
+FOLDERS = {"tron2": "tron2", "tron2-mobile": "tron2-mobile", "v1": "tron2_v1", "v2": "tron2_v2", "v2-a": "tron2_v2_a"}
 FILES = {"01_rules.md": "任务规则", "02_world.md": "坐标 · 42 mm", "02_world.grasp30.md": "坐标 · 30 mm",
          "02_yaw.md": "偏航采样", "03_api.md": "机器人 API", "04_seeing.md": "视觉测量",
          "05_acting.md": "抓取与搬运", "06_checking.md": "检查与结束"}
@@ -620,7 +645,7 @@ def library(source, mode):
         return
     nav, body = st.columns([1, 3.4], gap="large")
     labels = {**FILES, "Task card": "本局任务卡", "prompt.md": "完整原文"}
-    if origin == "当前 tron2":
+    if origin in ("当前 tron2", "当前 tron2-mobile"):
         labels["02_world.md"] = "坐标 · 30 mm"
     with nav:
         st.caption("文件目录")
@@ -802,7 +827,8 @@ def signature(path, page):
     stamps = []
     for name in names:
         try:
-            stamps.append((path / name).stat().st_mtime_ns)
+            stat = (path / name).stat()
+            stamps.append((stat.st_mtime_ns, stat.st_size))
         except OSError:
             stamps.append(None)
     return (path.name, *stamps)
@@ -873,12 +899,18 @@ def main():
     .stMain [data-testid=stMarkdownContainer] h3{font-size:1.15rem}
     .stMain [data-testid=stCode] pre{max-height:330px;overflow:auto}
     </style>""")
+    welcome = st.empty()
     with st.sidebar:
         st.markdown("### TRON2　/　实验记录")
+        if MIRROR:
+            sync_badge()
         follow = st.toggle("跟随新回合", True)
         names = episode_names()
         if not names:
-            st.info("等待首个回合")
+            st.info("等待新回合")
+            with welcome.container():
+                st.title("Fast-RUA 真机看板")
+                st.write("启动任务后，这里会自动显示模型回复、相机画面与动作记录。")
             watch(None, "", (), True)
             return
         if follow:
@@ -914,11 +946,11 @@ def main():
     if page == "提示词":
         library(source, mode)
     elif page == "回合录像":
-        movie = episode / "recording.mp4"
+        movie = movie_for(episode)
         if movie.is_file():
             st.video(str(movie))
         else:
-            st.info("这局尚无录像文件")
+            wait_movie(episode)
     else:
         states = read_jsonl(episode / "states.jsonl")
         pictures = picture_records(episode, events, recording_start(episode, events))

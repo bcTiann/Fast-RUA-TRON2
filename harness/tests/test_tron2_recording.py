@@ -53,10 +53,12 @@ def _wait_for_frames_ready(marker):
         (True, True, False, "worker.invalid", True),
         (False, False, False, "worker.invalid", False),
         (True, False, True, "worker.invalid", True),
+        (True, False, False, "wA800", False),
+        (True, True, False, "user@wa800", False),
         (True, False, False, "A100", False),
         (True, True, False, "user@a100", False),
     ],
-    ids=["episode", "ctrl-c", "local-fallback", "upload-error", "a100-local", "a100-ctrl-c"],
+    ids=["episode", "ctrl-c", "local-fallback", "upload-error", "wa800-local", "wa800-ctrl-c", "a100-local", "a100-ctrl-c"],
 )
 def test_recording_flushes_three_rgb_streams(
     monkeypatch, tmp_path, capsys, associated, interrupted, upload_fails, host, should_upload,
