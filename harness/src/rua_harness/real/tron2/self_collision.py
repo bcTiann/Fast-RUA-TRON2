@@ -11,7 +11,7 @@ import numpy as np
 
 from . import GRASP_OFFSETS_MM
 from .calibration import Tron2Calibration
-from .tabletop import Tabletop
+from .tabletop import LOCAL_HALF_XY, Tabletop
 
 
 # OEM fixed TCP mount relative to wrist_roll. Also used by the calibrated IK sites.
@@ -168,7 +168,7 @@ class Tron2MoveJCollisionCheck:
     def __init__(self, joint_names: tuple[str, ...], calibration: Tron2Calibration | None = None):
         self._calibration = calibration
         self._joint_names = joint_names
-        self._radius = None
+        self._shape = None
         self._compiled = None
 
     @property
@@ -177,14 +177,18 @@ class Tron2MoveJCollisionCheck:
             self._compile(None)
         return self._compiled
 
-    def _compile(self, radius):
+    def _compile(self, shape):
         try:
             spec = mujoco.MjSpec.from_file(str(_ROBOT_XML))
             hardware = _add_wrist_hardware(spec, self._calibration) if self._calibration is not None else ()
-            if radius is not None:
+            if shape is not None:
                 table = spec.worldbody.add_body(name="measured_table", mocap=True)
-                table.add_geom(name="table_volume", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                               size=[radius, _TABLE_HALF_HEIGHT, 0], margin=0)
+                if shape == LOCAL_HALF_XY:
+                    table.add_geom(name="table_volume", type=mujoco.mjtGeom.mjGEOM_BOX,
+                                   size=[*LOCAL_HALF_XY, _TABLE_HALF_HEIGHT], margin=0)
+                else:
+                    table.add_geom(name="table_volume", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
+                                   size=[shape, _TABLE_HALF_HEIGHT, 0], margin=0)
             model = spec.compile()
         except ValueError as error:
             raise RuntimeError(
@@ -192,7 +196,7 @@ class Tron2MoveJCollisionCheck:
                 f"Install its meshes with harness/scripts/tron2/fetch_mujoco_assets.py. {error}"
             ) from error
         self._hardware = {model.geom(name).id: name for name in hardware}
-        self._table_id = model.geom("table_volume").id if radius is not None else -1
+        self._table_id = model.geom("table_volume").id if shape is not None else -1
         self._jaw_ids = {model.body(f"grasper_{side}_jaw_{finger}_Link").id
                          for side in ("L", "R") for finger in ("left", "right")}
         self._base_id = model.body("base_Link").id
@@ -214,16 +218,17 @@ class Tron2MoveJCollisionCheck:
         self._robot_geoms = on_robot[model.geom_bodyid]
         self._arm_geoms = on_arm[model.geom_bodyid]
 
-        self._compiled, self._radius = model, radius
+        self._compiled, self._shape = model, shape
 
     def check(self, measured: np.ndarray, goal: np.ndarray, openings: tuple[float, float],
               path: MoveJPath | None = None, *, samples: np.ndarray | None = None) -> dict:
         """Studio can request body-only. Fast-RUA always supplies a scene and path."""
         # Round outward to 5 mm for mesh reuse. Center and normal use each new
         # frame, via mocap, without mutating the model's broad-phase bounds.
-        radius = math.ceil(path.table.radius_m * 200) / 200 if path else None
-        if radius != self._radius:
-            self._compile(radius)
+        radius = math.ceil(path.table.radius_m * 200) / 200 if path and path.table.radius_m is not None else None
+        shape = LOCAL_HALF_XY if path and radius is None else radius
+        if shape != self._shape:
+            self._compile(shape)
         model = self._model
         data = mujoco.MjData(model)
         if path:

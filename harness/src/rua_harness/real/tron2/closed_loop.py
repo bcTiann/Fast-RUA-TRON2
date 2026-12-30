@@ -19,9 +19,10 @@ import time
 from urllib.parse import urlsplit
 
 
-from . import CHAPTER_PROMPT, DEFAULT_PROMPT, GRASP_OFFSETS_MM, PROMPT_FOLDERS, grasp_offset
+from . import CHAPTER_PROMPTS, MOBILE_PROMPT, DEFAULT_PROMPT, GRASP_OFFSETS_MM, PROMPT_FOLDERS, grasp_offset
 
 _BUNDLE = Path("sp_vision/data/final_calibration_20261209/calibration_bundle.json")
+_MOBILE_BUNDLE = Path("sp_vision/data/final_calibration_20261230_560/calibration_bundle.json")
 _PROFILE = Path("sp_vision/configs/robot_profile.json")
 _MODULE = "rua_harness.real.tron2.closed_loop"
 _DEFAULT_API_BASE = "http://127.0.0.1:48710/v1"
@@ -66,12 +67,12 @@ def _episode_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--instruction", required=True, type=_nonempty, help="Task instruction for the model")
     parser.add_argument(
         "--prompt", choices=tuple(PROMPT_FOLDERS), default=DEFAULT_PROMPT,
-        help=("System prompt: tron2 (six chapters, 30 mm, multi-view RGB-D), v1 (default), v2 (current multi-view guidance), or v2-a "
+        help=("System prompt: tron2-mobile (mobile base, requires limx), tron2 (six chapters, 30 mm, multi-view RGB-D), v1 (default), v2 (current multi-view guidance), or v2-a "
               "(2026-12-22 20:22 snapshot, use --grasp-offset-mm 30 for the recorded prompt)"),
     )
     parser.add_argument(
-        "--images-max", type=int, choices=(12, 20),
-        help="History image limit (tron2 defaults to 20, others to 12). Use 20 only with a model server accepting 20 images.",
+        "--images-max", type=int, choices=(12, 20, 96),
+        help="History images. tron2 uses 96 on an upgraded local Qwen gateway, otherwise 20. Other prompts default to 12.",
     )
     parser.add_argument("--task-name", type=_nonempty, help="Task label used by the episode record")
     parser.add_argument("--out", type=Path, default=Path("output/fast_rua/tron2_real"))
@@ -241,7 +242,11 @@ def _worker(args: argparse.Namespace) -> int:
         args.calibration or args.calibration_root / _BUNDLE,
         args.calibration_root,
     )
-    session = Tron2RealSession(
+    session_type = Tron2RealSession
+    if args.prompt == MOBILE_PROMPT:
+        from .mobile_session import MobileSession
+        session_type = MobileSession
+    session = session_type(
         {
             "task_name": _task_name(args),
             "eval_seed": 0,
@@ -272,10 +277,12 @@ def _worker(args: argparse.Namespace) -> int:
         budget_s=args.budget_s,
         max_tokens=4096,
         images_max=args.images_max,
-        images_low=14 if args.prompt == CHAPTER_PROMPT and args.images_max == 20 else 8,
+        images_low=67 if args.images_max == 96 else (14 if args.prompt in CHAPTER_PROMPTS and args.images_max == 20 else 8),
     )
     episode = RealEpisode(session, settings, args.out)
+    episode.image_delta = args.image_delta and args.api_base == _DEFAULT_API_BASE
     episode.rec.event({"kind": "inference_mode", "model": args.model, "thinking_requested": args.thinking,
+                       "image_delta": episode.image_delta, "images_max": args.images_max,
                        "no_repeat_lift_hint": args.no_repeat_lift_hint,
                        "dec22_feedback": args.dec22_feedback, "release_hint": args.release_hint,
                        "prompt_version": args.prompt, "grasp_offset_mm": args.grasp_offset_mm})
@@ -316,9 +323,11 @@ def _remote_command(args: argparse.Namespace) -> str:
         "--budget-s", str(args.budget_s),
         "--out", str(args.out),
     ]
+    if getattr(args, "image_delta", False):
+        flags.append("--image-delta")
     if args.max_steps is not None:
         flags.extend(("--max-steps", str(args.max_steps)))
-    if args.images_max != 12 or args.prompt == CHAPTER_PROMPT:
+    if args.images_max != 12 or args.prompt in CHAPTER_PROMPTS:
         flags.extend(("--images-max", str(args.images_max)))
     if args.check:
         flags.append("--check")
@@ -349,9 +358,9 @@ def _linux_command(args, *command) -> str:
     ])
     return "\n".join((
         "set -eu",
-        'export PATH="$HOME/.local/bin:$PATH"',
         f'cd "$HOME"/{shlex.quote(str(args.remote_repo))}',
         f'export VIRTUAL_ENV="$HOME"/{shlex.quote(str(args.remote_venv))}',
+        'export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"',
         'export PYTHONPATH="$PWD/harness/src${PYTHONPATH:+:$PYTHONPATH}"',
         f"exec {worker}",
     ))
@@ -380,6 +389,7 @@ def _probe_gateway(api_base, *, transport=None):
             data = client.get(models).raise_for_status().json()["data"]
             if not any(item["id"] == config["model"] for item in data):
                 raise RuntimeError(f"{stage} does not serve {config['model']}")
+            return config
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, KeyError) as exc:
             raise RuntimeError(f"Cannot verify {stage}: {exc}") from exc
 
@@ -388,16 +398,28 @@ def _preflight(args):
     # Custom OpenAI-compatible providers need not expose local_gateway metadata.
     if args.api_base not in (_DEFAULT_API_BASE, _THINKING_API_BASE, _INKLING_API_BASE):
         return
-    command = _linux_command(args, "probe", "--api-base", args.api_base, "--model", args.model)
+    command = _linux_command(args, "probe", "--api-base", args.api_base, "--model", args.model,
+                             "--sam3-url", args.sam3_url)
     ssh = ["ssh", "-T", "-n", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes",
            "-o", "ConnectTimeout=6", "--", args.worker_host, command]
     print(f"Checking Fast-RUA gateway and model on {args.worker_host} ...", file=sys.stderr, flush=True)
     try:
-        result = subprocess.run(ssh, timeout=16)
+        result = subprocess.run(ssh, timeout=25, stdout=subprocess.PIPE, text=True)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Model preflight timed out. The robot was not connected.") from exc
     if result.returncode:
         raise RuntimeError("Model preflight failed. The robot was not connected.")
+    lines = (getattr(result, "stdout", None) or "").splitlines()
+    for line in lines:
+        if line != "TRON2_IMAGE_DELTA_V1_96":
+            print(line)
+    args.image_delta = args.api_base == _DEFAULT_API_BASE and "TRON2_IMAGE_DELTA_V1_96" in lines
+    if args.image_delta and args.auto_images and args.prompt in CHAPTER_PROMPTS:
+        args.images_max = 96
+    if args.images_max == 96 and not args.image_delta:
+        raise RuntimeError("Local gateway does not advertise 96 images. The robot was not connected.")
+    if args.image_delta:
+        print(f"Qwen · {args.images_max} images · incremental transfer", file=sys.stderr)
 
 
 def _wait_for_ssh_exit(ssh: subprocess.Popen) -> None:
@@ -428,6 +450,15 @@ def _run(args: argparse.Namespace) -> int:
     )
     profile_path = args.profile or args.calibration_root / _PROFILE
     robot = json.loads(profile_path.read_text(encoding="utf-8"))["robot"]
+    mobile = args.prompt == MOBILE_PROMPT
+    stop_key = os.environ.get("TRON2_STOP_TOKEN") if mobile and not args.check else None
+    port = 0
+    if stop_key:
+        if not stop_key.isascii() or not stop_key.isprintable() or any(c.isspace() for c in stop_key) or len(stop_key) < 32:
+            raise ValueError("Use a random TRON2_STOP_TOKEN of at least 32 ASCII characters")
+        port = int(os.environ.get("TRON2_STOP_PORT", "48736"))
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid TRON2_STOP_PORT")
     token = secrets.token_urlsafe(32)
     with ExitStack() as stack:
         preview = None
@@ -449,9 +480,12 @@ def _run(args: argparse.Namespace) -> int:
                 profile_path, host=args.worker_host, repo=args.remote_repo, remote_out=args.out,
             ))
         server = stack.enter_context(make_bridge(
-            calibration, profile_path, 0, token,
-            sdk_host=robot["host"], sdk_port=robot["port"], allow_motion=not args.check, preview=preview,
+            calibration, profile_path, port, token,
+            sdk_host=robot["host"], sdk_port=robot["port"], allow_motion=not args.check, preview=preview, mobile=mobile,
         ))
+        if stop_key:
+            server.stop_auth = f"Bearer {stop_key}".encode("ascii")
+            print(f"Operator stop enabled on loopback port {port}", file=sys.stderr)
         thread = Thread(target=server.serve_forever, name="tron2-bridge")
         thread.start()
         ssh = None
@@ -477,6 +511,8 @@ def _run(args: argparse.Namespace) -> int:
             ssh.stdin.flush()
             return _exit_status(ssh.wait())
         finally:
+            if mobile:
+                server.bridge.mobile.close()
             if ssh is not None:
                 with suppress(BrokenPipeError):
                     ssh.stdin.close()
@@ -495,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     preview = commands.add_parser("preview", help="Manage the offline Mac planning VM")
     preview.add_argument("action", choices=("start", "status", "stop"))
     run = commands.add_parser("run", help="Connect the Wi-Fi robot to the Linux episode")
-    run.add_argument("--worker-host", default="A100")
+    run.add_argument("--worker-host", default="wA800")
     run.add_argument("--bridge-port", type=int, default=48711, help="Remote loopback port on the worker")
     run.add_argument("--remote-repo", type=Path, default=Path("Fast-RUA-TRON2"), help="Path relative to worker home")
     run.add_argument("--remote-venv", type=Path, default=Path("fast-rua-runtime/python"))
@@ -514,16 +550,20 @@ def main(argv: list[str] | None = None) -> int:
     calibrate.add_argument("--calibration-root", type=Path, default=Path.home() / "tron2_camera_calibration")
     calibrate.add_argument("--calibration", type=Path)
     calibrate.add_argument("--profile", type=Path)
+    calibrate.add_argument("--prompt", choices=("tron2", MOBILE_PROMPT))
+    calibrate.add_argument("--snapshot", type=Path, help="Use an archived RGB-D snapshot instead of live capture")
 
     worker = commands.add_parser("worker", help="Run one episode through an open SSH tunnel")
     worker.add_argument("--bridge-port", type=int, required=True)
     worker.add_argument("--calibration-root", type=Path, required=True)
     worker.add_argument("--calibration", type=Path)
     worker.add_argument("--supervise-stdin", action="store_true", help=argparse.SUPPRESS)
+    worker.add_argument("--image-delta", action="store_true", help=argparse.SUPPRESS)
     _episode_args(worker)
 
     probe = commands.add_parser("probe", help="Check the local gateway and its tunnel without opening a robot session")
     _model_args(probe)
+    probe.add_argument("--sam3-url")
 
     args = parser.parse_args(argv)
     if args.command == "preview":
@@ -537,23 +577,48 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "calibrate-table":
         from .calibration import Tron2Calibration
-        from .live import capture_live
-        from .tabletop import TABLE_PATH, TableTracker
+        from .tabletop import TABLE_PATH, TableTracker, is_mobile, mobile_table_path
 
         try:
             root = args.calibration_root
-            calibration = Tron2Calibration(args.calibration or root / _BUNDLE, root)
-            frames = capture_live(calibration, args.profile or root / _PROFILE, 15., 30.)
-            table = TableTracker(calibration, TABLE_PATH).calibrate(frames["head"])
+            bundle = _MOBILE_BUNDLE if args.prompt == MOBILE_PROMPT else _BUNDLE
+            calibration = Tron2Calibration(args.calibration or root / bundle, root)
+            robot_id = calibration.provenance["robot_accid"]
+            mobile = is_mobile(robot_id)
+            if args.prompt and mobile != (args.prompt == MOBILE_PROMPT):
+                raise ValueError("Prompt and table calibration robot differ")
+            if args.snapshot is not None:
+                from .snapshot import load_snapshot
+                frames = load_snapshot(calibration, args.snapshot)
+            else:
+                from .live import capture_live
+                frames = capture_live(calibration, args.profile or root / _PROFILE, 15., 60. if mobile else 30.)
+            path = mobile_table_path(robot_id) if mobile else TABLE_PATH
+            table = TableTracker(calibration, path, height_only=mobile).calibrate(frames["head"])
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"Table calibration unchanged: {exc}", file=sys.stderr)
             return 2
-        print(f"Saved {TABLE_PATH} (base_Link centre Z {table.center[2]:.4f} m, radius {table.radius_m:.3f} m).")
+        if mobile:
+            print(f"Saved {path} ({robot_id} base_Link Z {table.center[2]:.4f} m).")
+        else:
+            print(f"Saved {TABLE_PATH} (base_Link centre Z {table.center[2]:.4f} m, radius {table.radius_m:.3f} m).")
         return 0
     _resolve_model(parser, args)
     if args.command == "probe":
         try:
-            _probe_gateway(args.api_base)
+            config = _probe_gateway(args.api_base)
+            if args.sam3_url:
+                from rua_harness.vision.sam3_client import Sam3Client, Sam3Error
+                try:
+                    with Sam3Client(args.sam3_url, timeout_s=4.) as sam:
+                        if not sam.health().get("ok"):
+                            raise RuntimeError("SAM3 is not ready")
+                    print("Ready: SAM3")
+                except Sam3Error as exc:
+                    raise RuntimeError(f"SAM3 preflight failed: {exc}") from exc
+            if (args.api_base == _DEFAULT_API_BASE and config.get("rua_image_delta") == 1
+                    and config.get("images_max") == 96):
+                print("TRON2_IMAGE_DELTA_V1_96")
             print(f"Ready: {args.model} at {args.api_base}")
         except RuntimeError as exc:
             print(f"Fast-RUA: {exc}", file=sys.stderr)
@@ -563,12 +628,22 @@ def main(argv: list[str] | None = None) -> int:
         args.grasp_offset_mm = grasp_offset(args.prompt, args.grasp_offset_mm)
     except ValueError as exc:
         parser.error(str(exc))
+    args.auto_images = args.images_max is None
     if args.images_max is None:
-        args.images_max = 20 if args.prompt == CHAPTER_PROMPT else 12
+        args.images_max = 20 if args.prompt in CHAPTER_PROMPTS else 12
     if args.max_steps is not None and (args.motion_backend != "limx" or args.max_steps < 1):
         parser.error("--max-steps requires --motion-backend limx and a positive integer")
-    if args.motion_backend == "limx" and args.prompt != CHAPTER_PROMPT:
-        parser.error("--motion-backend limx requires --prompt tron2")
+    if args.motion_backend == "limx" and args.prompt not in CHAPTER_PROMPTS:
+        parser.error("--motion-backend limx requires --prompt tron2 or tron2-mobile")
+    if args.prompt == MOBILE_PROMPT and args.motion_backend != "limx":
+        parser.error("--prompt tron2-mobile requires --motion-backend limx")
+    if args.prompt == MOBILE_PROMPT:
+        # Resolve each host's own root. Pass the worker an explicit path so
+        # its fixed-arm default cannot select a different robot.
+        if args.calibration is None:
+            args.calibration = args.calibration_root / _MOBILE_BUNDLE
+        if args.command == "run" and args.remote_calibration is None:
+            args.remote_calibration = args.remote_calibration_root / _MOBILE_BUNDLE
     if args.symmetric_ik and args.motion_backend == "move-p":
         parser.error("--symmetric-ik requires --motion-backend move-j or limx")
     try:

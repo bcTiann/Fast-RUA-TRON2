@@ -10,7 +10,7 @@ from rua_harness.real.tron2 import closed_loop
 from rua_harness.runtime.card import system_prompt
 
 
-@pytest.mark.parametrize("name", ["chapter_proxy", "tron2_proxy"])
+@pytest.mark.parametrize("name", ["chapter_proxy", "tron2_proxy", "mobile_proxy"])
 def test_native_proxy_import(name):
     module = import_module(f"rua_harness.real.tron2.{name}")
     assert Path(module.__file__).resolve().parent == Path(tron2.__file__).resolve().parent
@@ -21,14 +21,14 @@ def test_native_proxy_import(name):
 @pytest.mark.parametrize("prompt,folder", list(tron2.PROMPT_FOLDERS.items()))
 def test_prompt_in_official_loader(prompt, folder):
     assert system_prompt(folder).strip()
-    if prompt == "tron2":
-        assert folder == "tron2"
+    if prompt in ("tron2", "tron2-mobile"):
+        assert folder == prompt
         assert len(list((host.ROOT / "prompts" / folder).glob("*.md"))) == 6
 
 
 def test_linux_uses_checked_out_harness(monkeypatch):
     def inspect(args):
-        assert args.worker_host == "A100"
+        assert args.worker_host == "wA800"
         assert str(args.remote_calibration_root) == "output/fast_rua/tron2_real/calibration"
         assert str(args.remote_venv) == "fast-rua-runtime/python"
         command = closed_loop._remote_command(args)

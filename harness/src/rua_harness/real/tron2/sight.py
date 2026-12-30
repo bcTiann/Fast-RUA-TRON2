@@ -16,7 +16,8 @@ def _support(thing, scene, table):
     bottom = thing.on_z
     if bottom is None:
         return
-    if table is not None and np.linalg.norm(np.array([x, y]) - table.center[:2]) <= table.radius_m:
+    if table is not None and (table.radius_m is None
+                              or np.linalg.norm(np.array([x, y]) - table.center[:2]) <= table.radius_m):
         height = table.height(x, y)
         if abs(bottom - height) <= dojo.ON_TABLE:
             thing.on, thing.on_z = "table", round(float(height), 4)

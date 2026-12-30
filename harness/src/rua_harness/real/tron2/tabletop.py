@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -15,6 +16,20 @@ import numpy as np
 # Both halves must agree on the mandatory pre-dispatch checks.
 MOVE_J_CHECKS = "body-wrist-table-v5"
 TABLE_PATH = Path(__file__).resolve().parents[5] / "output/fast_rua/tron2_table.json"
+# Front manipulation region in arm-local axes, matching the head depth ROI.
+# This is a collision guard, not an estimate of the physical table edges.
+LOCAL_HALF_XY = (0.60, 0.85)
+
+
+def is_mobile(robot_id: str) -> bool:
+    return bool(re.fullmatch(r"DACH_TRON2B_[A-Za-z0-9_-]+", robot_id))
+
+
+def mobile_table_path(robot_id: str) -> Path:
+    if not is_mobile(robot_id):
+        raise ValueError("Expected a mobile controller ID")
+    suffix = robot_id.removeprefix("DACH_TRON2B_")
+    return TABLE_PATH.with_name(f"tron2_table_{suffix}.json")
 
 
 class TableUnavailable(ValueError):
@@ -27,15 +42,28 @@ class Tabletop:
 
     center: tuple[float, float, float]
     normal: tuple[float, float, float]
-    radius_m: float
+    radius_m: float | None
+
+    @classmethod
+    def local_height(cls, z):
+        if isinstance(z, bool) or not isinstance(z, (int, float)) or not -0.9 < z < 0.15:
+            raise TableUnavailable("invalid mobile tabletop height")
+        return cls((0.65, 0., float(z)), (0., 0., 1.), None)
 
     def __post_init__(self):
+        if self.radius_m is None:
+            if (self.center[:2] != (0.65, 0.) or self.normal != (0., 0., 1.)
+                    or not -0.9 < self.center[2] < 0.15):
+                raise TableUnavailable("invalid local tabletop geometry")
+            return
         if (not np.isfinite([*self.center, *self.normal, self.radius_m]).all()
                 or not np.isclose(np.linalg.norm(self.normal), 1)
                 or self.normal[2] <= 0 or self.radius_m <= 0):
             raise TableUnavailable("invalid tabletop geometry")
 
     def record(self, timestamp_ns):
+        if self.radius_m is None:
+            return {"head_timestamp_ns": timestamp_ns, "local_z_m": self.center[2]}
         return {"head_timestamp_ns": timestamp_ns, "center_m": list(self.center),
                 "normal": list(self.normal), "radius_m": self.radius_m}
 
@@ -74,8 +102,7 @@ def _points(calibration, head):
     return points, valid
 
 
-def fit_table(calibration, head) -> Tabletop:
-    """Fit a broad near-horizontal surface from the current frame."""
+def _fit_plane(calibration, head):
     points, valid = _points(calibration, head)
     x, y, z = np.moveaxis(points, -1, 0)
     counts, edges = np.histogram(z[valid], bins=np.arange(-0.9, 0.16, 0.005))
@@ -88,6 +115,12 @@ def fit_table(calibration, head) -> Tabletop:
         if rank != 3 or np.hypot(a, b) > 0.15:
             raise TableUnavailable("no near-horizontal tabletop in head depth")
         support = _support(valid & (abs(z - (a * x + b * y + c)) < tolerance))
+    return points, support, a, b, c
+
+
+def fit_table(calibration, head) -> Tabletop:
+    """Fit a broad near-horizontal surface from the current frame."""
+    points, support, a, b, c = _fit_plane(calibration, head)
     xy = np.ascontiguousarray(points[support, :2], dtype=np.float32)
     hull = cv2.convexHull(xy)
     # Require support in both directions, not just a narrow strip of returns.
@@ -110,13 +143,18 @@ def fit_table(calibration, head) -> Tabletop:
 
 
 def table_from_record(record):
+    if "local_z_m" in record:
+        return Tabletop.local_height(record["local_z_m"])
     return Tabletop(tuple(record["center_m"]), tuple(record["normal"]), record["radius_m"])
 
 
 class TableTracker:
     """Fixed base-frame table shared by preview and dispatch for the whole session."""
 
-    def __init__(self, calibration, path: Path | None = None):
+    def __init__(self, calibration, path: Path | None = None, *, height_only=False):
+        self.height_only = height_only
+        if height_only and (not is_mobile(calibration.provenance["robot_accid"]) or path == TABLE_PATH):
+            raise TableUnavailable("mobile height requires its own calibration and file")
         self.calibration = calibration
         self.path = path
         self.table = None
@@ -128,19 +166,28 @@ class TableTracker:
                 if (saved["robot"] == info["robot_accid"]
                         and saved["bundle"] == info["bundle"]["sha256"]):
                     fitted = int(saved["head_timestamp_ns"])
-                    self.table = table_from_record(saved)
+                    table = table_from_record(saved)
+                    if (table.radius_m is None) != height_only:
+                        raise TableUnavailable("wrong tabletop calibration type")
+                    self.table = table
                     self.fitted_ns = fitted
             except (ValueError, TypeError, KeyError, IndexError):
                 self.table = None  # Invalid cache requires a fresh fit.
 
     def observe(self, head):
         if self.table is None:
+            if self.height_only:
+                raise TableUnavailable("Missing or mismatched mobile height. Run calibrate-table --prompt tron2-mobile.")
             return self.calibrate(head)
         return self.table
 
     def calibrate(self, head):
         """First use or explicit refresh. A failed replacement leaves the old fit intact."""
-        table = fit_table(self.calibration, head)
+        if self.height_only:
+            points, support, *_ = _fit_plane(self.calibration, head)
+            table = Tabletop.local_height(float(np.median(points[support, 2])))
+        else:
+            table = fit_table(self.calibration, head)
         if self.path is not None:
             info = self.calibration.provenance
             data = dict(table.record(head.timestamp_ns), robot=info["robot_accid"],

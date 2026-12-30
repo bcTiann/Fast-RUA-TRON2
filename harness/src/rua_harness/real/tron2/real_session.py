@@ -30,11 +30,12 @@ from rua_harness.runtime.session import Session
 from rua_harness.vision import overlay
 from rua_harness.vision.cameras import check_cam
 
-from . import CHAPTER_PROMPT, DEFAULT_GRASP_OFFSET_MM, DEFAULT_PROMPT, GRASP_OFFSETS_MM, PROMPT_FOLDERS, carry, grasp_offset
+from . import CHAPTER_PROMPTS, MOBILE_PROMPT, DEFAULT_GRASP_OFFSET_MM, DEFAULT_PROMPT, GRASP_OFFSETS_MM, PROMPT_FOLDERS, carry, grasp_offset
 from .calibration import Tron2Calibration
 from . import native_actions as actions
+from . import fast_snapshot
 from .observer import CAMERAS, Tron2Observer
-from .tabletop import MOVE_J_CHECKS, TableUnavailable, fit_table, table_from_record
+from .tabletop import MOVE_J_CHECKS, TableUnavailable, fit_table, is_mobile, table_from_record
 from .snapshot import _SNAPSHOT_FILES, _WRIST_DEPTH_FILES, _WRIST_DEPTH_HEADER, load_snapshot
 
 
@@ -46,7 +47,8 @@ _GRASP_REFERENCE_POINT = "grasp_point"
 _MOVE_J_RATE_RAD_S = 0.48  # Nominal rate for choosing the duration sent to OEM MoveJ.
 _MOVE_J_MIN_S = 1.2
 _MOVE_J_MAX_S = 4.5
-_MOVE_P_DEFAULT_S = 3.5
+_MOVE_P_DEFAULT_S = 2.0
+_LIMX_FALLBACK_S = 3.5
 # OEM DACH_TRON2A/xml/robot_grasper.xml: the two opposed jaw slides each travel
 # from -0.0045 m to 0.0375 m, for 84 mm of relative travel at the pads.
 _CLAW_TRAVEL_M = 0.084
@@ -84,6 +86,8 @@ class _Bridge:
 
     def request(self, method: str, path: str, *, data: dict | None = None, timeout=30.0) -> httpx.Response:
         headers = {_WRIST_DEPTH_HEADER: "1"} if path == "/capture" else None
+        if headers and fast_snapshot.available():
+            headers[fast_snapshot.HEADER] = fast_snapshot.FORMAT
         try:
             response = self.http.request(method, path, json=data, timeout=timeout, headers=headers)
         except httpx.HTTPError as cause:
@@ -239,7 +243,7 @@ class Tron2RealSession(Session):
         self._prompt_version = self.info.get("prompt_version", DEFAULT_PROMPT)
         if self._prompt_version not in PROMPT_FOLDERS:
             raise ValueError(f"Unknown TRON2 prompt version: {self._prompt_version!r}")
-        self._chapters = self._prompt_version == CHAPTER_PROMPT
+        self._chapters = self._prompt_version in CHAPTER_PROMPTS
         if self._chapters:
             self.proxy = "rua_harness.real.tron2.chapter_proxy"
         self._grasp_offset_mm = grasp_offset(self._prompt_version, self.info.get("grasp_offset_mm"))
@@ -279,6 +283,7 @@ class Tron2RealSession(Session):
         self._clock = None
         self._widths = {}
         self._snapshots = 0
+        self._snapshot_writer = None
         self._views_dirty = False
         self._new_turn = False
         self._arms = {}
@@ -326,6 +331,7 @@ class Tron2RealSession(Session):
             if self._authorize_motion and not health.get("limx_pose"):
                 raise RuntimeError("Native MoveL/MoveP requires an updated TRON2 bridge")
             mac = health.get("limx_preview") == "mac-arm64-v1"
+            self._bridge.batch_preview = (health.get("limx_batch") == 1 and fast_snapshot.enabled("BATCH_PREVIEW"))
             self._limx = LimXPlanner(self._sdk_state["joint_names"], self.calibration,
                                      bridge=self._bridge if mac else None)
             rec.event({"kind": "limx_preview_backend", "backend": "mac-arm64" if mac else "worker"})
@@ -376,19 +382,38 @@ class Tron2RealSession(Session):
         try:
             with TemporaryDirectory(prefix=".capture-", dir=parent) as temporary, ZipFile(BytesIO(response.content)) as archive:
                 files = archive.namelist()
-                names = set(files)
-                if len(files) != len(names) or not _SNAPSHOT_FILES <= names <= _SNAPSHOT_FILES | _WRIST_DEPTH_FILES:
-                    raise ValueError("Unexpected files in TRON2 capture")
                 staged = Path(temporary) / name
                 staged.mkdir()
-                for file in files:
-                    (staged / file).write_bytes(archive.read(file))
-                frames = load_snapshot(self.calibration, staged)
+                pngs = {}
+                memory = "head.png.zst" in files and fast_snapshot.enabled("MEMORY_FRAMES")
+                if memory:
+                    if self._snapshot_writer is None:
+                        self._snapshot_writer = fast_snapshot.SnapshotWriter()
+                    metadata, frames, pngs = self._snapshot_writer.receive(archive, self.calibration, staged)
+                elif "head.png.zst" in files:
+                    metadata, pngs = fast_snapshot.restore(archive, self.calibration, staged)
+                else:
+                    names = set(files)
+                    if len(files) != len(names) or not _SNAPSHOT_FILES <= names <= _SNAPSHOT_FILES | _WRIST_DEPTH_FILES:
+                        raise ValueError("Unexpected files in TRON2 capture")
+                    for file in files:
+                        content = archive.read(file)
+                        (staged / file).write_bytes(content)
+                        if file.endswith(".png"):
+                            pngs[file[:-4]] = content
+                    if self._ik is not None or self._chapters:
+                        metadata = json.loads(archive.read("snapshot.json"))
+                if not memory:
+                    frames = load_snapshot(self.calibration, staged)
                 if self._ik is not None or self._chapters:
-                    metadata = json.loads(archive.read("snapshot.json"))
                     table = table_from_record(metadata["table"]) if "table" in metadata else None
-                    # Check mode does not run the bridge's motion-side table tracker.
-                    if self._chapters and not self._authorize_motion and table is None:
+                    # Never use a legacy circle or fit a new one from a mobile check frame.
+                    if (self._prompt_version == MOBILE_PROMPT and table is not None and table.radius_m is not None
+                            and is_mobile(self.calibration.provenance["robot_accid"])):
+                        table = None
+                        metadata["table_error"] = "Mobile mode requires a saved table height from the mobile bridge"
+                    if (self._chapters and self._prompt_version != MOBILE_PROMPT
+                            and not self._authorize_motion and table is None):
                         try:
                             table = fit_table(self.calibration, frames["head"])
                             metadata["table"] = table.record(frames["head"].timestamp_ns)
@@ -397,13 +422,17 @@ class Tron2RealSession(Session):
                 current = Tron2Observer(self.calibration, frames, self._attach, sam3_url, self.rec.event,
                                         multiview=self._chapters, sequence=self._snapshots + 1)
                 staged.rename(parent / name)
-        except (BadZipFile, KeyError, ValueError, OSError, RuntimeError) as error:
+        except (BadZipFile, KeyError, ValueError, TypeError, AttributeError, OSError, RuntimeError) as error:
             raise _BridgeError(f"Invalid TRON2 capture: {error}") from error
         if self.observer is None:
             self.observer = current
         else:
             self.observer.frames = current.frames
             self.observer.views = current.views
+        if self.observer.scene is not None and fast_snapshot.use_png():
+            sam = getattr(self.observer.scene, "sam", None)
+            if hasattr(sam, "bind_snapshot_pngs"):
+                sam.bind_snapshot_pngs((frames[cam].rgb, png) for cam, png in pngs.items())
         self._snapshots += 1
         self._views_dirty = False
         self._new_turn = False
@@ -498,6 +527,9 @@ class Tron2RealSession(Session):
         self.fail(str(error))
         raise Stop(str(error)) from error
 
+    def _scene_trace(self, trace):
+        return trace
+
     def _limx_goto(self, arm, xyz, by, supplied, path, dry_run, grip, contact, gentle, *, suggest=True):
         from rua_harness.motion.driver import NEAR_ARM_M
         from .limx_motion import Search
@@ -522,10 +554,14 @@ class Tron2RealSession(Session):
                 check and check.images is None and point[2] > before.grasp_xyz[2])):
             self._refresh()
         q = self._sdk_state["joint_q_rad"]
-        duration = self._fixed_duration or _MOVE_P_DEFAULT_S
-        if gentle:
+
+        def duration_for(base):
+            if not gentle:
+                return base
             turn = math.radians(_angle_deg(before.rotation, rotation))
-            duration = actions.gentle_duration(duration, np.linalg.norm(point - before.grasp_xyz), turn)
+            return actions.gentle_duration(base, np.linalg.norm(point - before.grasp_xyz), turn)
+
+        duration = duration_for(self._fixed_duration or _MOVE_P_DEFAULT_S)
         move = robot_results.Move(arm, False, False, tuple(point), want, tuple(before.grasp_xyz),
                                   shown_angles(before.rotation), dry_run=dry_run)
         move.steps_left = self._clock.left
@@ -534,12 +570,24 @@ class Tron2RealSession(Session):
                    target_angles=want, start=q[:14], grasp_offset_mm=self._grasp_offset_mm)
         route = None
         if self._table is None:
+            if self._prompt_version == MOBILE_PROMPT:
+                message = (f"Table height unavailable ({self._table_error}). Reachability was not evaluated. "
+                           "No motion sent. Moving the base will not update the saved height.")
+                self.rec.event(dict(log, kind="limx_unavailable", reason="table_unavailable", message=message))
+                raise CallFailed("NotExecuted", message)
             move.notes.append(f"No measured table: {self._table_error}. Take a fresh head view.")
         else:
             search = Search(self._limx, q, tuple(feedback[a].opening for a in _ARMS), self._table,
                             duration, _SDK_FROM_RUA_TOOL, self._sdk_tcp_to_grasp_m, self.rec.event, grip=goal)
             try:
                 route, reasons = search.choose(arm, point, rotation, path, flip)
+                # Retry only offline planning, never a dispatched SDK command.
+                if route is None and self._fixed_duration is None:
+                    duration = duration_for(_LIMX_FALLBACK_S)
+                    self.rec.event(dict(log, kind="limx_duration_fallback",
+                                        fallback_duration_s=duration, reasons=list(reasons)))
+                    log["duration_s"] = search.duration = duration
+                    route, reasons = search.choose(arm, point, rotation, path, flip)
                 if route is None:
                     move.notes.extend(reasons)
                     if suggest:
@@ -547,6 +595,9 @@ class Tron2RealSession(Session):
             except OfflineError as exc:
                 self.rec.event(dict(log, kind="limx_unavailable", message=str(exc)))
                 raise CallFailed("RobotError", f"LimX preview unavailable. No motion sent. {exc}") from exc
+            finally:
+                if hasattr(self._limx, "pending"):
+                    self._limx.pending.clear()
         if route is None:
             self.rec.event(dict(log, kind="limx_refused", notes=move.notes, alternatives=move.alternatives))
             if dry_run:
@@ -575,7 +626,7 @@ class Tron2RealSession(Session):
             move.notes.append("Comes right next to the other arm on the way (they may touch).")
         scene = self.observer.scene
         if scene is not None:
-            advice = carry.path_advice(scene, arm, plan.trace, dry_run=dry_run)
+            advice = carry.path_advice(scene, arm, self._scene_trace(plan.trace), dry_run=dry_run)
             move.notes.extend(note.replace("this MoveJ", "this " + plan.method) for note in advice)
         log.update(method=plan.method, tcp=plan.tcp, predicted_m=route.at.tolist(),
                    predicted_angles=route.angles, planned_s=seconds, flipped=route.flipped, **plan.report)
@@ -1179,6 +1230,8 @@ class Tron2RealSession(Session):
             actions = {"goto": self._goto, "gripper": self._gripper, "state": self._state, "task": self._task}
             if self._clock:
                 actions.update(home=self._home, wait=self._wait)
+                if self._prompt_version == MOBILE_PROMPT:
+                    actions["drive"] = self._drive
             if name not in actions:
                 raise Refused(f"robot.{name} is unavailable for the native TRON2 session")
             return actions[name](*args, **kwargs)
@@ -1235,6 +1288,8 @@ class Tron2RealSession(Session):
             if self.observer is not None:
                 self.observer.close()
         finally:
+            if self._snapshot_writer is not None:
+                self._snapshot_writer.close()
             self._bridge.http.close()
             if self._limx is not None:
                 self._limx.close()

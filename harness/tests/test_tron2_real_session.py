@@ -1437,6 +1437,76 @@ class Tron2RealSessionTest(TestCase):
         self.session._limx.solve = solve
         return Robot(self.session.dispatch)
 
+    def test_limx_duration_retry_preview_and_dispatch(self):
+        robot = self.native_robot()
+        solve = self.session._limx.solve
+
+        def reject_fast(arm, method, tcp, duration, *args):
+            if duration == 2.:
+                return None, "too fast"
+            return solve(arm, method, tcp, duration, *args)
+
+        self.session._limx.solve = reject_fast
+        for path, method in (("line", "MoveL"), ("swing", "MoveP")):
+            for dry in (True, False):
+                start = len(self.events)
+                result = robot.goto("left", by=(0, 0, .03), path=path, roll=0, dry_run=dry)
+                attempts = [(e["method"], e["duration_s"]) for e in self.events[start:]
+                            if e["kind"] == "limx_preview"]
+                self.assertEqual(attempts, [(method, 2.), (method, 3.5)])
+                self.assertEqual(result.steps, 88)
+        posts = [(d["method"], d["duration_s"]) for m, p, d in self.calls if p == "/limx-pose"]
+        self.assertEqual(posts, [("MoveL", 3.5), ("MoveP", 3.5)])
+        self.assertEqual(robot.task.step, 176)
+
+    def test_limx_auto_retry_keeps_gentle_multiplier(self):
+        robot = self.native_robot()
+        solve = self.session._limx.solve
+        attempts = []
+
+        def reject_first_pass(arm, method, tcp, duration, *args):
+            attempts.append((method, duration))
+            if len(attempts) <= 2:
+                return None, "too fast"
+            return solve(arm, method, tcp, duration, *args)
+
+        self.session._limx.solve = reject_first_pass
+        robot.goto("left", by=(.25, 0, 0), path="auto", roll=0, gentle=True)
+        self.assertEqual([m for m, _ in attempts], ["MoveL", "MoveP", "MoveL"])
+        fast, other, slow = [t for _, t in attempts]
+        self.assertGreater(fast, 2.)
+        self.assertEqual(fast, other)
+        self.assertAlmostEqual(slow / fast, 3.5 / 2.)
+        self.assertEqual([d["duration_s"] for _, p, d in self.calls if p == "/limx-pose"], [slow])
+
+    def test_limx_duration_retry_rechecks_budget_and_respects_override(self):
+        robot = self.native_robot(limit=60)
+        solve = self.session._limx.solve
+
+        def reject_fast(arm, method, tcp, duration, *args):
+            if duration < 3.5:
+                return None, "too fast"
+            return solve(arm, method, tcp, duration, *args)
+
+        self.session._limx.solve = reject_fast
+        with self.assertRaisesRegex(self.live.CallFailed, "only 60"):
+            robot.goto("left", by=(0, 0, .03), path="line", roll=0)
+        self.session._fixed_duration = 2.5
+        move = robot.goto("left", by=(0, 0, .03), path="line", roll=0, dry_run=True)
+        self.assertFalse(move.reached)
+        self.assertEqual([e["duration_s"] for e in self.events
+                          if e["kind"] == "limx_preview" and not e["suggestion"]], [2., 3.5, 2.5])
+        self.assertFalse(any(m == "POST" for m, _, _ in self.calls))
+
+    def test_limx_unavailable_is_not_a_duration_rejection(self):
+        from rua_harness.real.tron2.limx_planner import OfflineError
+        robot = self.native_robot()
+        with patch.object(self.session._limx, "solve", side_effect=OfflineError("offline")) as solve:
+            with self.assertRaisesRegex(self.live.CallFailed, "No motion sent"):
+                robot.goto("left", by=(0, 0, .03), path="line", roll=0)
+            solve.assert_called_once()
+        self.assertFalse(any(m == "POST" for m, _, _ in self.calls))
+
     def test_limx_preview_only_in_check_mode(self):
         robot = self.native_robot(allow=False)
         before = robot.state().left.at
@@ -1444,7 +1514,7 @@ class Tron2RealSessionTest(TestCase):
         result = robot.goto("left", by=(0, 0, .03), path="line", dry_run=True)
         self.assertTrue(result.reached)
         self.assertFalse(result.moved)
-        self.assertEqual(result.steps, 88)
+        self.assertEqual(result.steps, 50)
         self.assertIn("other arm", str(result))
         self.assertAlmostEqual(result.at[2], before[2] + .03)
         self.assertEqual(robot.state().step, 0)
@@ -1508,30 +1578,30 @@ class Tron2RealSessionTest(TestCase):
         self.assertEqual(len([m for m, _, _ in self.calls if m == "POST"]), 1)
 
     def test_limx_wait_and_action_budget(self):
-        robot = self.native_robot(limit=100)
+        robot = self.native_robot(limit=60)
         before = self.captures
         with patch("rua_harness.real.tron2.native_actions.time.sleep"):
             for n in (0, 201, 1.5, True):
                 with self.assertRaises(self.live.CallFailed):
                     robot.wait(n)
             result = robot.wait(3)
-        self.assertEqual((result.step_s, result.steps, result.steps_left), (.04, 3, 97))
+        self.assertEqual((result.step_s, result.steps, result.steps_left), (.04, 3, 57))
         robot.image("head")
         self.assertGreater(self.captures, before)
         grip = robot.gripper("left", .5, force=12, speed=5)
         self.assertEqual(grip.steps, 12)
         self.assertEqual(grip.steps_left, robot.state().steps_left)
-        self.assertEqual(robot.task.steps_left, 85)
+        self.assertEqual(robot.task.steps_left, 45)
         self.assertIsNone(grip.holding)
         self.assertIn("unverified", str(grip))
         self.assertAlmostEqual(grip.width_m, .0425)
-        with self.assertRaisesRegex(self.live.CallFailed, "only 85"):
+        with self.assertRaisesRegex(self.live.CallFailed, "only 45"):
             robot.goto("left", by=(0., 0., .02))
         self.assertEqual([p for m, p, data in self.calls if m == "POST"], ["/gripper"])
         with patch("rua_harness.real.tron2.native_actions.time.sleep"):
-            self.assertEqual(robot.wait(85).steps_left, 0)
+            self.assertEqual(robot.wait(45).steps_left, 0)
         self.assertTrue(self.session.over)
-        self.assertEqual(self.session.report(None)["step"], 100)
+        self.assertEqual(self.session.report(None)["step"], 60)
 
     def test_limx_combined_grip_and_gentle(self):
         robot = self.native_robot()
@@ -1566,7 +1636,7 @@ class Tron2RealSessionTest(TestCase):
         self.rejection = "controller error"
         with self.assertRaisesRegex(self.live.CallFailed, "controller error"):
             robot.goto("left", by=(0, 0, -.04), contact=True)
-        self.assertEqual(self.session.step, 264)
+        self.assertEqual(self.session.step, 150)
 
     def test_limx_home_preserves_gripper_and_other_arm(self):
         from rua_harness.real.tron2.native_actions import SPREAD, PREPARE
@@ -1594,7 +1664,7 @@ class Tron2RealSessionTest(TestCase):
         self.assertEqual([p for p,data in posts], ["/limx-pose", "/move-j"])
         self.assertEqual(posts[0][1]["method"], "MoveL")
         self.assertEqual(posts[1][1]["side"], "both")
-        self.assertEqual(result.steps, 138)
+        self.assertEqual(result.steps, 100)
         self.assertTrue(result.ok)
 
     def test_limx_actions_in_stock_kernel(self):
@@ -1646,7 +1716,7 @@ class Tron2RealSessionTest(TestCase):
         with self.assertRaisesRegex(self.live.CallFailed, "Arm accepted") as caught:
             robot.goto("left", by=(0, 0, .02), grip=.4)
         self.assertEqual(caught.exception.kind, "RobotError")
-        self.assertEqual(self.session.step, 88)
+        self.assertEqual(self.session.step, 50)
         self.assertNotIn("left", self.session._grip_goals)
         self.assertEqual([m for m,p,d in self.calls if m == "POST"], ["POST"])
 

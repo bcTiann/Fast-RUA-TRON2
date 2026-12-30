@@ -18,8 +18,9 @@ from websocket import WebSocketException
 
 from .calibration import Tron2Calibration
 from .live import LiveCaptureStream
+from . import fast_snapshot
 from .snapshot import _WRIST_DEPTH_HEADER, _snapshot_members
-from .tabletop import MOVE_J_CHECKS, TABLE_PATH, TableUnavailable, TableTracker
+from .tabletop import MOVE_J_CHECKS, TABLE_PATH, TableUnavailable, TableTracker, mobile_table_path
 
 
 _CLAW_STATE_REQUEST = "request_get_limx_2fclaw_state"
@@ -71,6 +72,7 @@ class _Bridge:
         self.captures = captures
         self.joint_names = list(joint_names)
         self.allow_motion = allow_motion
+        self.mobile = None
         self.preview = None
         self.sdk_lock = Lock()
         self.tables = TableTracker(calibration, table_path)
@@ -79,13 +81,19 @@ class _Bridge:
 
             self._move_j_collision = Tron2MoveJCollisionCheck(tuple(self.joint_names), calibration)
 
+    def _check_mobile_motion(self) -> None:
+        # Recheck at dispatch too. Stop can arrive during SDK feedback or between arm and claw.
+        if self.mobile is not None and self.mobile.closed.is_set():
+            raise RuntimeError("Mobile session ended. Start a new episode to resume motion.")
+
     def health(self) -> dict:
         return {
             "robot_accid": self.calibration.provenance["robot_accid"],
             "calibration_sha256": self.calibration.provenance["bundle"]["sha256"],
-            "allow_motion": self.allow_motion,
+            "allow_motion": self.allow_motion and (self.mobile is None or not self.mobile.closed.is_set()),
             "move_j_checks": MOVE_J_CHECKS,
             "limx_pose": True, "limx_actions": True,
+            "limx_batch": int(self.preview is not None and fast_snapshot.enabled("BATCH_PREVIEW")),
             "limx_preview": "mac-arm64-v1" if self.preview is not None else None,
         }
 
@@ -95,6 +103,7 @@ class _Bridge:
             poses = _measured_poses(self.client.get_move_pose())
             grippers = self.client.request(_CLAW_STATE_REQUEST, {})["data"]
             return {
+                **({"planar": self.mobile.pose()} if self.mobile is not None else {}),
                 "joint_q_rad": joints,
                 "joint_names": self.joint_names,
                 **poses,
@@ -102,9 +111,14 @@ class _Bridge:
                 "sampled_at_ns": time_ns(),
             }
 
-    def capture(self, *, include_wrist_depth: bool) -> bytes:
+    def capture(self, *, include_wrist_depth: bool, fast_rgbd=False) -> bytes:
         with self.sdk_lock:
-            frames = self.captures.capture(include_wrist_depth=include_wrist_depth)
+            defer = (fast_rgbd and fast_snapshot.available() and fast_snapshot.enabled("DEFER_WRIST")
+                     and isinstance(self.captures, LiveCaptureStream))
+            if defer:
+                frames = self.captures.capture(include_wrist_depth=include_wrist_depth, defer_wrist=True)
+            else:
+                frames = self.captures.capture(include_wrist_depth=include_wrist_depth)
             info = None
             if self.allow_motion or self.tables.path is not None:
                 head = frames["head"]
@@ -114,7 +128,23 @@ class _Bridge:
                     info = {"table_error": str(error)}
                 else:
                     info = {"table": table.record(self.tables.fitted_ns), "table_fit_ns": self.tables.fitted_ns}
+        if fast_rgbd and fast_snapshot.available():
+            return fast_snapshot.encode(self.calibration, frames, info, native_only=defer)
         return _snapshot_archive(self.calibration, frames, info)
+
+    def drive(self, request: dict) -> dict:
+        with self.sdk_lock:
+            if self.mobile is None or not self.allow_motion:
+                raise RuntimeError("Base motion disabled")
+            return self.mobile.drive(request)
+
+    def stop_drive(self, request: dict) -> dict:
+        # /drive owns sdk_lock. Taking it here would queue stop behind motion.
+        robot_id = self.calibration.provenance["robot_accid"]
+        if request != {"robot_id": robot_id}:
+            raise ValueError("Wrong chassis ID")
+        self.mobile.interrupt()
+        return {"robot_id": robot_id, "sending": False}
 
     def move_p(self, request: dict) -> dict:
         duration = _number(request.get("duration_s"), "duration_s")
@@ -169,11 +199,13 @@ class _Bridge:
             key = side + "_opening"
             before = self._claw_reading(key, _CLAW_READ_TIMEOUT_S) if grip is not None else None
             started = monotonic()
+            self._check_mobile_motion()
             reply = self.client.request("request_" + method.lower(), payload,
                                         timeout_sec=max(duration, planned) + 2.)["data"]
             if reply.get("result") == "success" and reply.get("success") is not False:
                 if grip is not None:
                     # Never release on an arm rejection. The SDK has no atomic paired packet.
+                    self._check_mobile_motion()
                     delay = monotonic() - started
                     try:
                         claw = self.client.request("request_set_limx_2fclaw_cmd", {
@@ -227,6 +259,7 @@ class _Bridge:
             return {**response, "path_check": report, "table": table.record(self.tables.fitted_ns)}
 
     def _motion(self, sdk_method: str, request: dict) -> dict:
+        self._check_mobile_motion()
         reply = self.client.request(sdk_method, request)["data"]
         if reply.get("result") == "success" and request["time"] > 0:
             sleep(request["time"])
@@ -246,6 +279,7 @@ class _Bridge:
         with self.sdk_lock:
             key = f"{side}_opening"
             before = self._claw_reading(key, _CLAW_READ_TIMEOUT_S)
+            self._check_mobile_motion()
             reply = self.client.request("request_set_limx_2fclaw_cmd", native)["data"]
             if isinstance(reply, dict) and reply.get("result") == "success" and reply.get("success") is not False:
                 self._wait_for_claw(key, native[key], before)
@@ -296,6 +330,8 @@ class _Bridge:
                 sleep(min(_CLAW_POLL_S, remaining))
 
     def close(self) -> None:
+        if self.mobile is not None:
+            self.mobile.close()
         try:
             self.captures.close()
         finally:
@@ -303,9 +339,30 @@ class _Bridge:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 12
+    disable_nagle_algorithm = True
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if not fast_snapshot.enabled("KEEPALIVE"):
+            self.close_connection = True
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            self._send(400, {"error": "Invalid request framing"})
+            return False
+        if self.command == "GET" and self.headers.get("Content-Length", "0") != "0":
+            self._send(400, {"error": "GET body not supported"})
+            return False
+        return True
+
     def _send(self, status: int, value, content_type: str = "application/json") -> None:
         body = value if isinstance(value, bytes) else json.dumps(value, allow_nan=False).encode()
+        if status != 200:
+            self.close_connection = True
         self.send_response(status)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -314,7 +371,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         supplied = self.headers.get("Authorization", "").encode("utf-8")
-        if compare_digest(supplied, self.server.authorization):
+        if self.command == "POST" and self.path == "/drive/stop":
+            if self.server.stop_auth and compare_digest(supplied, self.server.stop_auth):
+                return True
+        elif compare_digest(supplied, self.server.authorization):
             return True
         self._send(401, {"error": "A valid bridge bearer token is required"})
         return False
@@ -330,7 +390,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, bridge.state())
             elif self.path == "/capture":
                 wrist_depth = self.headers.get(_WRIST_DEPTH_HEADER) == "1"
-                self._send(200, bridge.capture(include_wrist_depth=wrist_depth), "application/zip")
+                if self.headers.get(fast_snapshot.HEADER) == fast_snapshot.FORMAT and fast_snapshot.available():
+                    data = bridge.capture(include_wrist_depth=wrist_depth, fast_rgbd=True)
+                else:
+                    data = bridge.capture(include_wrist_depth=wrist_depth)
+                self._send(200, data, "application/zip")
             else:
                 self._send(404, {"error": "Unknown bridge route"})
         except TimeoutError as error:
@@ -342,9 +406,13 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         bridge = self.server.bridge
-        preview = self.path == "/limx-preview"
+        batch = self.path == "/limx-preview-batch"
+        preview = self.path == "/limx-preview" or batch
         handler = {
             "/limx-preview": bridge.preview.plan if bridge.preview is not None else None,
+            "/limx-preview-batch": bridge.preview.plan if bridge.preview is not None else None,
+            "/drive/stop": bridge.stop_drive if getattr(bridge, "mobile", None) is not None else None,
+            "/drive": bridge.drive if getattr(bridge, "mobile", None) is not None else None,
             "/move-p": bridge.move_p,
             "/limx-pose": bridge.limx_pose,
             "/move-j": bridge.move_j,
@@ -363,7 +431,20 @@ class _Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):
                 raise ValueError("Expected a JSON request object")
-            if preview:
+            if not preview and self.path != "/drive/stop" and getattr(bridge, "mobile", None) is not None:
+                bridge._check_mobile_motion()
+            if batch:
+                payloads = request.get("payloads")
+                if not isinstance(payloads, list) or not 1 <= len(payloads) <= 3:
+                    raise ValueError("Expected 1-3 offline previews")
+                # Only Plan(), never an SDK endpoint. Preserve item boundaries and order.
+                buf = BytesIO()
+                for payload in payloads:
+                    data = handler({"payload": payload})
+                    buf.write(len(data).to_bytes(4, "big"))
+                    buf.write(data)
+                self._send(200, buf.getvalue(), "application/octet-stream")
+            elif preview:
                 self._send(200, handler(request), "application/octet-stream")
             else:
                 self._send(200, handler(request))
@@ -380,6 +461,7 @@ class _BridgeServer(ThreadingHTTPServer):
 
     def __init__(self, port: int, token: str, bridge: _Bridge):
         self.bridge = bridge
+        self.stop_auth = None
         self.authorization = f"Bearer {token}".encode("ascii")
         super().__init__(("127.0.0.1", port), _Handler)
 
@@ -400,20 +482,33 @@ def make_bridge(
     sdk_port: int = 5000,
     allow_motion: bool = False,
     preview=None,
+    mobile=False,
     timeout_s: float = 15.0,
-    max_camera_skew_ms: float = 30.0,
+    max_camera_skew_ms: float | None = None,
 ) -> ThreadingHTTPServer:
     """Build a server bound to loopback. Pass port 0 to select an available port."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{32,}", token):
         raise ValueError("Generate the bridge token with secrets.token_urlsafe(32)")
+    if mobile:
+        path = mobile_table_path(calibration.provenance["robot_accid"])
+        mobile_tables = TableTracker(calibration, path, height_only=True)
+        mobile_tables.observe(None)  # Require a saved height before opening the SDK connection.
     sdk = _sdk_module()
     client = sdk.Tron2OfficialClient(
         host=sdk_host, port=sdk_port, accid=calibration.provenance["robot_accid"],
     )
+    # The mobile 10 Hz wrist streams can be more than 30 ms out of phase.
+    # Keep the per-camera RGB/depth and joint timestamp checks in live.py.
+    if max_camera_skew_ms is None:
+        max_camera_skew_ms = 60.0 if mobile else 30.0
     captures = LiveCaptureStream(calibration, profile_path, timeout_s, max_camera_skew_ms)
     bridge = _Bridge(calibration, client, captures, sdk.PROTOCOL_JOINT_NAMES, allow_motion,
-                     table_path=TABLE_PATH)
+                     table_path=None if mobile else TABLE_PATH)
     bridge.preview = preview
+    if mobile:
+        from .mobile_bridge import MobileBase
+        bridge.mobile = MobileBase.load(calibration, client, sdk_host)
+        bridge.tables = mobile_tables
     try:
         client.connect()
         return _BridgeServer(port, token, bridge)

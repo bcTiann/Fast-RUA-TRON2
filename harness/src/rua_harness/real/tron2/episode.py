@@ -2,16 +2,20 @@
 
 from rua_harness.runtime.episode import Episode
 
-from . import CHAPTER_PROMPT
+from . import CHAPTER_PROMPTS
 
 
 class RealEpisode(Episode):
+    image_delta = False
     _previous_cell: tuple[str, str] | None = None
     _previous_turn = 0
     _repetitions = 0
 
     def _setup(self) -> None:
         super()._setup()
+        if self.image_delta:
+            from rua_harness.runtime.image_delta import ImageDelta
+            self.gateway.image_delta = ImageDelta()
         sandbox = self.kernel.sandbox_note
         if "files limited" not in sandbox or "no network" not in sandbox:
             raise RuntimeError(f"The official cell sandbox is unavailable: {sandbox}")
@@ -23,7 +27,7 @@ class RealEpisode(Episode):
         answer = super()._cell(code)
         # Harness appends a changing step/reply footer after the output and error.
         body, _, status = answer.rpartition("\n— ")
-        if self.session.info.get("prompt_version") == CHAPTER_PROMPT:
+        if self.session.info.get("prompt_version") in CHAPTER_PROMPTS:
             prefix = f"step {self.session.step} of None"
             if status.startswith(prefix):
                 answer = body + f"\n— SDK commands {self.session.step}" + status[len(prefix):]

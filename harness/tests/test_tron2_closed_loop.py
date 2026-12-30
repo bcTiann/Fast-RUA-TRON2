@@ -168,7 +168,7 @@ def test_local_launcher_keeps_lease_open_and_closes_it_on_exit(monkeypatch, tmp_
 
     class Recorder:
         def __init__(self, profile_path, *, host, repo, remote_out):
-            assert profile_path == profile and host == "A100"
+            assert profile_path == profile and host == "wA800"
             assert str(repo) == "Fast-RUA-TRON2"
             assert str(remote_out) == "output/fast_rua/tron2_real"
 
