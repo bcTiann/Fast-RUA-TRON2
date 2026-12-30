@@ -85,6 +85,7 @@ class Gateway:
                  max_tokens: int | None = 8192, request_timeout_s: float = 900.0, retries: int = 10,
                  stream: bool = True, log: Callable[[dict], None] | None = None, ca_file: str | None = None,
                  proxy: str | None = None):
+        self.image_delta = None
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.reasoning_effort = reasoning_effort
@@ -126,7 +127,11 @@ class Gateway:
 
         Raises :class:`GatewayError` when the request cannot succeed (or time / retries ran out).
         """
-        payload = json.dumps(self.body(messages, tools), ensure_ascii=False).encode("utf-8")
+        body = self.body(messages, tools)
+        delta = self.image_delta
+        encoded = delta.encode(body) if delta else body
+        payload = json.dumps(encoded, ensure_ascii=False).encode("utf-8")
+        refreshed = False
         failures = 0
         limited = 0
         broke = 0
@@ -146,6 +151,8 @@ class Gateway:
             event = {"kind": "request", "attempt": attempts, "status": status, "seconds": round(took, 2),
                      "bytes": len(payload)}
             if status == 200 and isinstance(data, dict) and data.get("choices"):
+                if delta:
+                    delta.confirm()
                 message = data["choices"][0].get("message") or {}
                 usage = read_usage(data.get("usage"))
                 if message.get("model"):  # the model that answered, when the gateway says
@@ -165,6 +172,13 @@ class Gateway:
             event["error"] = (problem or "")[:500]
             self.log(event)
             self.lost_s += took
+            # A cache miss is returned before forwarding anything to the model.
+            # Retry exactly once with the original inline images and the same deadline.
+            if (delta and not refreshed and status == 409 and isinstance(data, dict)
+                    and isinstance(data.get("error"), dict) and data["error"].get("code") == "rua_image_miss"):
+                payload = json.dumps(delta.encode(body, refresh=True), ensure_ascii=False).encode("utf-8")
+                refreshed = True
+                continue
             if status == 429:
                 limited += 1
                 pause = _pause(RATE_PAUSE, limited)

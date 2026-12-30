@@ -77,10 +77,19 @@ class Search:
         self.table, self.duration = table, duration
         self.frame, self.offset, self.log = sdk_from_tool, offset, log
 
+    def _tcp(self, point, rotation):
+        sdk = rotation @ self.frame.T
+        return (point - sdk @ self.offset).tolist() + Rotation.from_matrix(sdk).as_quat(scalar_first=True).tolist()
+
+    def _prefetch(self, options, kind):
+        if len(options) > 1 and hasattr(self.planner, "prefetch"):
+            self.planner.prefetch([[ARMS[side] + (2 if kind == "line" else 0), self.duration,
+                                    *np.asarray(self.q[:14], float).tolist(), *self._tcp(xyz, rot)]
+                                   for side, xyz, rot in options])
+
     def _try(self, arm, point, rotation, kind, flipped, suggestion):
         method = METHODS[kind]
-        sdk = rotation @ self.frame.T
-        tcp = (point - sdk @ self.offset).tolist() + Rotation.from_matrix(sdk).as_quat(scalar_first=True).tolist()
+        tcp = self._tcp(point, rotation)
         event = dict(kind="limx_preview", arm=arm, method=method, target_m=point.tolist(),
                      tcp=tcp, flipped=flipped, suggestion=suggestion, duration_s=self.duration)
         try:
@@ -119,6 +128,8 @@ class Search:
     def choose(self, arm, point, rotation, path, flip):
         reasons = []
         for kind in (("line", "swing") if path == "auto" else (path,)):
+            if flip:
+                self._prefetch([(arm, point, rotation), (arm, point, finger_flip(rotation))], kind)
             available = []
             for flipped in ((False, True) if flip else (False,)):
                 rot = finger_flip(rotation) if flipped else rotation
@@ -148,6 +159,7 @@ class Search:
                    (arm, point + [0., 0., .05], rotation), (other, point, rotation)]
         if path == "swing":
             options = [(arm, point, rotation)]
+        self._prefetch(options, "line")
         for side, xyz, rot in options:
             route, _ = self._try(side, xyz, rot, "line", False, True)
             if route and route.rank[0] < 2:

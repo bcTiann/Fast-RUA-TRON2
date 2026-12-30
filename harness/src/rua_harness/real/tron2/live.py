@@ -395,7 +395,7 @@ def _read_wrist_depth(name: str, packet: dict) -> NativeDepth:
 
 
 def _decode_capture(
-    calibration: Tron2Calibration, result: dict, max_camera_skew_ms: float, *, color_only: bool = False,
+    calibration: Tron2Calibration, result: dict, max_camera_skew_ms: float, *, color_only: bool = False, defer_wrist=False,
 ) -> dict[str, Observation]:
     images = result["images"]
     stamps = {name: _stamp(images[name]["stamp_ns"]) for name in _COLOR_TOPICS}
@@ -445,7 +445,8 @@ def _decode_capture(
                     earliest, latest = min(first, candidate_stamp), max(last, candidate_stamp)
                     if latest - earliest <= max_camera_skew_ns and candidate_skew <= _MAX_WRIST_DEPTH_SKEW_MS:
                         candidate = _read_wrist_depth(name, packet)
-                        depth = candidate.align_to(camera.matrix, camera.size)
+                        if not defer_wrist:
+                            depth = candidate.align_to(camera.matrix, camera.size)
                         native_depth, depth_stamp, depth_skew = candidate, candidate_stamp, candidate_skew
                         first, last = earliest, latest
                 except (KeyError, TypeError, ValueError, OverflowError, zlib.error, cv2.error):
@@ -543,7 +544,7 @@ class LiveCaptureStream:
             raise ValueError("Invalid response from the TRON2 camera stream")
         return packet
 
-    def capture(self, *, include_wrist_depth: bool = True) -> dict[str, Observation]:
+    def capture(self, *, include_wrist_depth: bool = True, defer_wrist=False) -> dict[str, Observation]:
         with self._lock:
             if self._closed:
                 raise RuntimeError("TRON2 camera stream is closed")
@@ -561,7 +562,8 @@ class LiveCaptureStream:
                 raise
             if "error" in packet:
                 raise TimeoutError(packet["error"])
-            return _decode_capture(self.calibration, packet, self.max_camera_skew_ms, color_only=self._color_only)
+            return _decode_capture(self.calibration, packet, self.max_camera_skew_ms,
+                                   color_only=self._color_only, defer_wrist=defer_wrist)
 
     def _stop(self) -> None:
         process = self._process

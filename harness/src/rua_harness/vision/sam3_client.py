@@ -93,6 +93,7 @@ class Sam3Client:
         self._timeout = timeout_s
         self._known: OrderedDict[str, None] = OrderedDict()  # ids the service has (as far as we know)
         self._remember = remember
+        self._snapshot_pngs: dict[str, bytes] = {}
         self._lock = threading.Lock()
         self.stats = {"segments": 0, "uploads": 0, "reuploads": 0, "retries": 0, "ms": 0.0}
 
@@ -194,9 +195,20 @@ class Sam3Client:
         with self._lock:
             self._known.pop(key, None)
 
+    def bind_snapshot_pngs(self, pairs) -> None:
+        """Use this snapshot's existing PNGs, keyed by the exact decoded RGB pixels."""
+        cache = {image_id(rgb): png for rgb, png in pairs if len(png) < rgb.nbytes}
+        with self._lock:
+            self._snapshot_pngs = cache
+
     def _upload(self, rgb: np.ndarray, key: str) -> None:
-        # raw bytes: the service is local, and PNG would cost ~35 ms per picture
-        body = {"rgb_b64": base64.b64encode(memoryview(rgb).cast("B")).decode("ascii"), "shape": list(rgb.shape[:2])}
+        with self._lock:
+            png = self._snapshot_pngs.get(key)
+        if png is not None:
+            body = {"png_b64": base64.b64encode(png).decode("ascii")}
+        else:
+            body = {"rgb_b64": base64.b64encode(memoryview(rgb).cast("B")).decode("ascii"),
+                    "shape": list(rgb.shape[:2])}
         status, data = self._post("/image", body)
         if status != 200:
             raise Sam3Error(f"image upload failed ({status}): {data.get('error', data)}", status)

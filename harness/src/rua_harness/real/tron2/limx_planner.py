@@ -49,6 +49,7 @@ class LimXPlanner:
         self.checker = Tron2MoveJCollisionCheck(tuple(names), calibration)
         self.proc = None
         self.cache = OrderedDict()
+        self.pending = {}
 
     def close(self):
         p, self.proc = self.proc, None
@@ -61,6 +62,50 @@ class LimXPlanner:
                 p.wait()
             p.stdout.close()
 
+    @staticmethod
+    def _parse(data):
+        header, sep, body = data.partition(b"\n")
+        fields = header.split(maxsplit=3)
+        if not sep or len(fields) < 3 or fields[0] != b"MOVE":
+            raise OfflineError("Invalid Mac preview header")
+        code, count = map(int, fields[1:3])
+        if code:
+            if count or body:
+                raise OfflineError("Unexpected trajectory on failed preview")
+            return code, None, fields[3].decode(errors="replace") if len(fields) > 3 else ""
+        if not 2 <= count <= 30001 or len(body) != count * 14 * 8:
+            raise OfflineError("Invalid Mac preview trajectory")
+        return 0, np.frombuffer(body, "<f8").reshape(count, 14), ""
+
+    def prefetch(self, payloads):
+        # Prefetch exact vendor outputs only. solve() still checks all samples,
+        # the table, current fingers, and both arms for every candidate it uses.
+        self.pending.clear()
+        if not getattr(self.bridge, "batch_preview", False):
+            return
+        keys = list(dict.fromkeys(tuple(p) for p in payloads if tuple(p) not in self.cache))
+        if len(keys) < 2:
+            return
+        if (len(keys) > 3 or any(len(k) != 23 or not np.isfinite(k).all() for k in keys)):
+            raise OfflineError("Invalid preview batch")
+        try:
+            reply = self.bridge.request("POST", "/limx-preview-batch", data={"payloads": keys}, timeout=65.)
+            data = reply.content
+            decoded = {}
+            pos = 0
+            for key in keys:
+                size = int.from_bytes(data[pos:pos+4], "big")
+                pos += 4
+                if not 1 <= size <= 4_000_000 or pos + size > len(data):
+                    raise OfflineError("Invalid batch frame length")
+                decoded[key] = self._parse(data[pos:pos+size])
+                pos += size
+            if pos != len(data):
+                raise OfflineError("Unexpected preview batch tail")
+            self.pending = decoded
+        except (ValueError, RuntimeError, OSError) as exc:
+            raise OfflineError(str(exc)) from exc
+
     def _exchange(self, payload):
         if self.bridge is not None:
             # This endpoint only runs Plan(). No SDK commands and no automatic retries.
@@ -68,18 +113,7 @@ class LimXPlanner:
                 reply = self.bridge.request("POST", "/limx-preview", data={"payload": payload}, timeout=65.)
             except RuntimeError as exc:
                 raise OfflineError(str(exc)) from exc
-            header, sep, body = reply.content.partition(b"\n")
-            fields = header.split(maxsplit=3)
-            if not sep or len(fields) < 3 or fields[0] != b"MOVE":
-                raise OfflineError("Invalid Mac preview header")
-            code, count = map(int, fields[1:3])
-            if code:
-                if count or body:
-                    raise OfflineError("Unexpected trajectory on failed preview")
-                return code, None, fields[3].decode(errors="replace") if len(fields) > 3 else ""
-            if not 2 <= count <= 30001 or len(body) != count * 14 * 8:
-                raise OfflineError("Invalid Mac preview trajectory")
-            return 0, np.frombuffer(body, "<f8").reshape(count, 14), ""
+            return self._parse(reply.content)
         if self.proc is None:
             if not self.script.is_file():
                 raise OfflineError(f"LimX preview launcher not found at {self.script}")
@@ -122,7 +156,7 @@ class LimXPlanner:
             # current fingers, head, table, and scene even on an exact match.
             key = tuple(payload)
             if key not in self.cache:
-                self.cache[key] = self._exchange(payload)
+                self.cache[key] = self.pending.pop(key) if key in self.pending else self._exchange(payload)
                 if len(self.cache) > 32:
                     self.cache.popitem(last=False)
             self.cache.move_to_end(key)
