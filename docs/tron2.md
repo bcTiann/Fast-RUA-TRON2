@@ -18,7 +18,7 @@
 
 ## 本地检查
 
-首次运行 `./harness/scripts/tron2/setup.sh` 准备 Python 3.12 依赖、碰撞网格和测试 URDF。以下命令检查本地安装并运行离线测试，不连接机器人。首次安装测试依赖时需要网络。实测标定包、下载的机器人资产、录像和桌面标定不纳入 Git。
+首次运行 `./harness/scripts/tron2/setup.sh` 准备 Python 3.12 依赖、碰撞网格和测试 URDF。以下命令检查本地安装并运行离线测试，不连接机器人。首次安装测试依赖时需要网络。仓库附有[206 和 560 的标定与配置参考](../harness/config/tron2-reference/)。新设备的运行配置、下载资产和录像仍保存在本地。
 
 ```bash
 ./harness/scripts/tron2/setup.sh --check
@@ -43,7 +43,7 @@ Mac 负责三路 RGB-D、SDK、录像和桌面标定。Linux 负责加载本分�
   --instruction 'Observe the scene and describe the objects on the table.'
 ```
 
-历史对照可用 `--prompt v1`、`v2`、`v2-a`。为复现实验，省略该选项仍使用 v1。六章版本请明确传入 `--prompt tron2`。
+[tron2-robodojo](../harness/prompts/tron2-robodojo/) 保存仿真版原文。真机命令只接入固定双臂、移动版和历史版本。历史对照可用 `--prompt v1`、`v2`、`v2-a`。为复现实验，省略该选项仍使用 v1。六章版本请明确传入 `--prompt tron2`。
 
 当前固定双臂部署使用 `wA800` 同机运行 Harness、Qwen 27B 和 SAM3。Mac 直接执行原来的 `run.sh run`，启动前会检查模型和分割服务，不需要另开模型转发。使用 `--prompt tron2` 时省略 `--images-max`，当前网关会协商 96 张和增量传图。显式传入 20 则仍限制为 20 张。
 
@@ -122,7 +122,7 @@ open http://127.0.0.1:8502
 
 [可选 A100 启动器](../harness/scripts/tron2/start_a100.sh) 面向预先安装的 vLLM 0.32.0+cu129、CUDA 12.9、Fast-RUA-27B-RL 和 Qwen3.8-27B-DFlash2。需要自备环境脚本 `CAPX_A100_SERVING_ENV`，导出 `FAST_RUA_DEPLOY_ROOT` 和 `FAST_RUA_RUNTIME` 两个绝对路径，分别指向部署根目录和 vLLM Python 环境。模型放入部署根目录的 `models/`。单卡示例为 `bash harness/scripts/tron2/start_a100.sh 0 47851`，双卡用 `0,1`。单卡采用 10 GiB KV 缓存、65,536 上下文和单并发。显存占用取决于版本及输入，请在开始任务前检查模型和 SAM3 的健康状态。
 
-LimX 后端需要自备兼容的离线规划程序。仓库只提供调用适配器。移动任务要求 LimX 后端。没有离线规划器时可先用 `setup.sh --check` 检查本地依赖。请勿提交个人标定、录制内容、SSH 配置或厂商二进制文件。
+LimX 后端需要自备兼容的离线规划程序。仓库只提供调用适配器。移动任务要求 LimX 后端。没有离线规划器时可先用 `setup.sh --check` 检查本地依赖。请勿提交未经授权的标定、录制内容、SSH 凭据或厂商二进制文件。
 
 ### Linux 模型代码隔离
 

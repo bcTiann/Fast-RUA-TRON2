@@ -1,0 +1,277 @@
+{
+  "schema_version": 1,
+  "frame_convention": "T_parent_camera_cv maps OpenCV optical frame (+x right, +y down, +z forward) to parent_link in meters",
+  "robot_accid": "DACH_TRON2A_206",
+  "exported_at": "2026-12-09T09:30:57+00:00",
+  "cameras": {
+    "head": {
+      "intrinsics_file": "head_intrinsics.json",
+      "extrinsics_file": "head_extrinsics.json",
+      "source_files": {
+        "intrinsics": "head_intrinsics.json",
+        "extrinsics": "head_extrinsics.json"
+      },
+      "source_sha256": {
+        "intrinsics": "1c56ca24a7c0e333909b8fd70d034b720d98ddce0b53cbb1a51e9e742db8579a",
+        "extrinsics": "1ec58d850667bc11d9da173780ec6ac1628e469b202f7fe78018310c0634c4dc"
+      },
+      "parent_link": "head_pitch_Link",
+      "camera_matrix": [
+        [
+          397.8501517741432,
+          0.0,
+          315.46509133832825
+        ],
+        [
+          0.0,
+          398.2372646202468,
+          233.46447714850945
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "image_size": [
+        640,
+        480
+      ],
+      "distortion": [
+        -0.046517065707336124,
+        0.05267262487305995,
+        0.002921824568442706,
+        -0.008037707819450148,
+        -0.013952829103947241
+      ],
+      "T_parent_camera_cv": [
+        [
+          0.02225676526112541,
+          -0.0029514486219810454,
+          0.9997479309061572,
+          0.035062848635991455
+        ],
+        [
+          -0.9997209495515473,
+          -0.007983401565685222,
+          0.02223259605158895,
+          -0.03809970349845002
+        ],
+        [
+          0.00791577083190731,
+          -0.999963776469164,
+          -0.0031283097135521576,
+          0.047208399075678587
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "joint_compensation": null,
+      "capx_rig_equivalent": {
+        "xyz_m": [
+          0.035063,
+          -0.0381,
+          0.047208
+        ],
+        "rpy_rad": [
+          -0.007916,
+          0.003128,
+          0.022235
+        ],
+        "fovy_deg": 62.151
+      },
+      "metrics": {
+        "intrinsics_rms_px": 0.11704070554382759,
+        "passed": true,
+        "max_training_mm": 3.648859324118128,
+        "max_holdout_mm": 2.14249013878189
+      }
+    },
+    "left_wrist": {
+      "intrinsics_file": "left_wrist_intrinsics.json",
+      "extrinsics_file": "left_wrist_extrinsics.json",
+      "source_files": {
+        "intrinsics": "left_wrist_intrinsics.json",
+        "extrinsics": "left_wrist_extrinsics.json"
+      },
+      "source_sha256": {
+        "intrinsics": "78a8ed9f2dddeb85dc440253e2138a73cfcf7f8d508616d23fc8b0d808595fd7",
+        "extrinsics": "7608e92b60dba8be378e0b8915020c8f92e591dd018b607b3655138fc4e9dbc5"
+      },
+      "parent_link": "wrist_roll_L_Link",
+      "camera_matrix": [
+        [
+          437.7169289159296,
+          0.0,
+          321.977628272216
+        ],
+        [
+          0.0,
+          436.0335432631435,
+          238.09148593721886
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "image_size": [
+        640,
+        480
+      ],
+      "distortion": [
+        -0.06250864759511039,
+        0.08708635315789907,
+        -0.0008069355591156741,
+        0.001304021893124205,
+        -0.05065705022158668
+      ],
+      "T_parent_camera_cv": [
+        [
+          0.0026610267162886676,
+          0.9667894923695891,
+          -0.25556016195911124,
+          0.07002125328096012
+        ],
+        [
+          0.9999960250304442,
+          -0.002334444529954998,
+          0.0015812311809889346,
+          -0.006429405785157269
+        ],
+        [
+          0.000932126668627381,
+          -0.255563353813665,
+          -0.966791861430052,
+          -0.09586277143653575
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "joint_compensation": {
+        "joint_name": "proximal_roll_L_Joint",
+        "arm_q14_index": 1,
+        "offset_rad": 0.003790605290686228,
+        "offset_deg": 0.21718568495628143,
+        "usage_fk": "add offset_rad to the measured joint for FK"
+      },
+      "capx_rig_equivalent": {
+        "xyz_m": [
+          0.070021,
+          -0.006429,
+          -0.095863
+        ],
+        "rpy_rad": [
+          -0.003647,
+          1.312364,
+          3.135405
+        ],
+        "fovy_deg": 57.658
+      },
+      "metrics": {
+        "intrinsics_rms_px": 0.1598493686805404,
+        "passed": true,
+        "max_training_mm": 5.4032512917373765,
+        "max_holdout_mm": 9.521439906716477
+      },
+      "intrinsics_sha256_for_extrinsics": "78a8ed9f2dddeb85dc440253e2138a73cfcf7f8d508616d23fc8b0d808595fd7"
+    },
+    "right_wrist": {
+      "intrinsics_file": "right_wrist_intrinsics.json",
+      "extrinsics_file": "right_wrist_extrinsics.json",
+      "source_files": {
+        "intrinsics": "right_wrist_intrinsics.json",
+        "extrinsics": "right_wrist_extrinsics.json"
+      },
+      "source_sha256": {
+        "intrinsics": "09def9974bd8ef5670b3044242680fe02f52ba66bce07ccdf5138a1eca05bcf8",
+        "extrinsics": "1482cc903e0d67720edd7312edf13da9a2cde6f73905aab4748248077cd04c70"
+      },
+      "parent_link": "wrist_roll_R_Link",
+      "camera_matrix": [
+        [
+          435.0022395881747,
+          0.0,
+          321.7775897680328
+        ],
+        [
+          0.0,
+          433.57350142841983,
+          241.26894650138613
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "image_size": [
+        640,
+        480
+      ],
+      "distortion": [
+        -0.04972380138942754,
+        0.04729155461304059,
+        0.0007282916591339875,
+        -0.00036407025405544305,
+        -0.015561163006241965
+      ],
+      "T_parent_camera_cv": [
+        [
+          -0.009027677530844892,
+          -0.9585047641868266,
+          -0.28493353272220356,
+          0.06799705125877646
+        ],
+        [
+          -0.9998936482219637,
+          0.01191674118768725,
+          -0.008407349453766089,
+          0.007451122873108496
+        ],
+        [
+          0.011453963670762235,
+          0.28482733069461863,
+          -0.9585104059975599,
+          -0.09755040595665064
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "joint_compensation": null,
+      "capx_rig_equivalent": {
+        "xyz_m": [
+          0.067997,
+          0.007451,
+          -0.09755
+        ],
+        "rpy_rad": [
+          -3.101401,
+          1.28173,
+          -3.112095
+        ],
+        "fovy_deg": 57.933
+      },
+      "metrics": {
+        "intrinsics_rms_px": 0.19359653360982257,
+        "passed": true,
+        "max_training_mm": 8.845406815494469,
+        "max_holdout_mm": 2.0657159718530513
+      },
+      "intrinsics_sha256_for_extrinsics": "09def9974bd8ef5670b3044242680fe02f52ba66bce07ccdf5138a1eca05bcf8"
+    }
+  }
+}

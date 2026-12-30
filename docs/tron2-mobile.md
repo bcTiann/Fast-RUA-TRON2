@@ -17,6 +17,8 @@ cd Fast-RUA-TRON2
 
 ## 2. 配置自己的机器人
 
+可以对照[206 和 560 实测标定及采集配置](../harness/config/tron2-reference/)。这些文件不会自动加载。每台设备使用自己的标定和连接地址。
+
 | 位置 | 需要准备的内容 |
 |---|---|
 | 控制电脑 | [设备配置样例](../harness/config/tron2.profile.example.json)中的主控地址、端口和 ROS 2 相机 SSH 配置。将样例另存到仓库外，按实际环境修改。已有可用的 robot_profile.json 可直接沿用。 |

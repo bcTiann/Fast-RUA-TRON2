@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "profile_id": "REPLACE-with-installation-revision",
+  "robot": {
+    "host": "controller.example.invalid",
+    "port": 5000
+  },
+  "camera": {
+    "backend": "bridge",
+    "bridge_host": "wss://sensor.example.invalid",
+    "bridge_path": "/bridge/ws",
+    "color_topic": "/camera/top/color/image_raw/compressed",
+    "joint_state_topic": "/joint_states",
+    "verify_tls": false
+  }
+}

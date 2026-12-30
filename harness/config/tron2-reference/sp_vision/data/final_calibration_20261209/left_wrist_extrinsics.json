@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "kind": "sp_vision_left_wrist_extrinsics",
+  "passed": true,
+  "side": "left",
+  "intrinsics_sha256": "78a8ed9f2dddeb85dc440253e2138a73cfcf7f8d508616d23fc8b0d808595fd7",
+  "pattern": {
+    "columns": 7,
+    "rows": 10,
+    "square_m": 0.015
+  },
+  "mount_link": "wrist_roll_L_Link",
+  "camera_frame": "left_wrist_camera_color_optical_frame",
+  "T_wrist_roll_camera": [
+    [
+      0.0026610267162886676,
+      0.9667894923695891,
+      -0.25556016195911124,
+      0.07002125328096012
+    ],
+    [
+      0.9999960250304442,
+      -0.002334444529954998,
+      0.0015812311809889346,
+      -0.006429405785157269
+    ],
+    [
+      0.000932126668627381,
+      -0.255563353813665,
+      -0.966791861430052,
+      -0.09586277143653575
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "T_base_board": [
+    [
+      -0.0888855474370902,
+      -0.9960155366647825,
+      -0.007239487493891118,
+      0.5308075781299709
+    ],
+    [
+      -0.9960397638210985,
+      0.08889787621310785,
+      -0.0013987465850544669,
+      0.09147198744485731
+    ],
+    [
+      0.002036748393649331,
+      0.00708648905766278,
+      -0.9999728162949315,
+      -0.12920416224051232
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "nominal_T_wrist_roll_camera": [
+    [
+      4.249930023928424e-12,
+      0.9848077530122832,
+      -0.17364817766650398,
+      0.03474378559671104
+    ],
+    [
+      1.0,
+      -4.17865650064089e-12,
+      7.760877724864038e-13,
+      -0.009000000000280974
+    ],
+    [
+      3.8681783479662525e-14,
+      -0.17364817766650398,
+      -0.9848077530122832,
+      -0.09499875324190508
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "calibrated_from_nominal": {
+    "translation_m": 0.035381551807018276,
+    "rotation_deg": 4.809616879128321
+  },
+  "training": [
+    {
+      "view": "view-004",
+      "pnp_rms_px": 0.1834094226360321,
+      "translation_m": 0.0028628750689315605,
+      "rotation_rad": 0.008486685188579417
+    },
+    {
+      "view": "view-005",
+      "pnp_rms_px": 0.1165919378399849,
+      "translation_m": 0.0038219214536832375,
+      "rotation_rad": 0.006843904932015132
+    },
+    {
+      "view": "view-006",
+      "pnp_rms_px": 0.10149496048688889,
+      "translation_m": 0.0031011042516610903,
+      "rotation_rad": 0.010343933220952863
+    },
+    {
+      "view": "view-007",
+      "pnp_rms_px": 0.09597272425889969,
+      "translation_m": 0.0046263625874191,
+      "rotation_rad": 0.007578153879589271
+    },
+    {
+      "view": "view-008",
+      "pnp_rms_px": 0.10277784615755081,
+      "translation_m": 0.002410383831564677,
+      "rotation_rad": 0.005178029937704257
+    },
+    {
+      "view": "view-009",
+      "pnp_rms_px": 0.1145850270986557,
+      "translation_m": 0.0026657071192702593,
+      "rotation_rad": 0.007937092205835041
+    },
+    {
+      "view": "view-010",
+      "pnp_rms_px": 0.1355477124452591,
+      "translation_m": 0.0014917482777045256,
+      "rotation_rad": 0.008545719924195689
+    },
+    {
+      "view": "view-011",
+      "pnp_rms_px": 0.13984030485153198,
+      "translation_m": 0.0042130035845283735,
+      "rotation_rad": 0.006469738005604951
+    },
+    {
+      "view": "view-012",
+      "pnp_rms_px": 0.22685131430625916,
+      "translation_m": 0.003985785800698403,
+      "rotation_rad": 0.008214638944436952
+    },
+    {
+      "view": "view-013",
+      "pnp_rms_px": 0.08152171969413757,
+      "translation_m": 0.0021779461173409543,
+      "rotation_rad": 0.005875531097854892
+    },
+    {
+      "view": "view-014",
+      "pnp_rms_px": 0.09781480580568314,
+      "translation_m": 0.002222395915798761,
+      "rotation_rad": 0.004831075738253859
+    },
+    {
+      "view": "view-015",
+      "pnp_rms_px": 0.10878799110651016,
+      "translation_m": 0.0025161521473773623,
+      "rotation_rad": 0.0067174436619046405
+    },
+    {
+      "view": "view-016",
+      "pnp_rms_px": 0.09106968343257904,
+      "translation_m": 0.002536152372539193,
+      "rotation_rad": 0.00588270733466003
+    },
+    {
+      "view": "view-017",
+      "pnp_rms_px": 0.2597009241580963,
+      "translation_m": 0.00481470718110407,
+      "rotation_rad": 0.0070397667015172395
+    },
+    {
+      "view": "view-018",
+      "pnp_rms_px": 0.17317497730255127,
+      "translation_m": 0.004265045217894833,
+      "rotation_rad": 0.009538788829608548
+    },
+    {
+      "view": "view-019",
+      "pnp_rms_px": 0.08468862622976303,
+      "translation_m": 0.004519911923982149,
+      "rotation_rad": 0.00915214910729904
+    },
+    {
+      "view": "view-020",
+      "pnp_rms_px": 0.10821197926998138,
+      "translation_m": 0.0030440366981330748,
+      "rotation_rad": 0.0033749526551569782
+    },
+    {
+      "view": "view-021",
+      "pnp_rms_px": 0.10038083791732788,
+      "translation_m": 0.0019017900318923097,
+      "rotation_rad": 0.005574311585734081
+    },
+    {
+      "view": "view-022",
+      "pnp_rms_px": 0.14068996906280518,
+      "translation_m": 0.004138344655964824,
+      "rotation_rad": 0.006444020726327855
+    },
+    {
+      "view": "view-023",
+      "pnp_rms_px": 0.08507730811834335,
+      "translation_m": 0.0030376663935961176,
+      "rotation_rad": 0.0045026286763803864
+    },
+    {
+      "view": "view-024",
+      "pnp_rms_px": 0.11960403621196747,
+      "translation_m": 0.004926674631087821,
+      "rotation_rad": 0.009859704149554012
+    },
+    {
+      "view": "view-025",
+      "pnp_rms_px": 0.10074446350336075,
+      "translation_m": 0.0029332343921012194,
+      "rotation_rad": 0.004778694117396618
+    },
+    {
+      "view": "view-026",
+      "pnp_rms_px": 0.3575999438762665,
+      "translation_m": 0.0017220048746601848,
+      "rotation_rad": 0.005050042440893219
+    },
+    {
+      "view": "view-027",
+      "pnp_rms_px": 0.16301998496055603,
+      "translation_m": 0.0005478232671812249,
+      "rotation_rad": 0.0014128454034300904
+    },
+    {
+      "view": "view-028",
+      "pnp_rms_px": 0.21637172996997833,
+      "translation_m": 0.0021706833978142864,
+      "rotation_rad": 0.008228381769046096
+    },
+    {
+      "view": "view-029",
+      "pnp_rms_px": 0.12980245053768158,
+      "translation_m": 0.002064575485132066,
+      "rotation_rad": 0.007995426495748548
+    },
+    {
+      "view": "view-030",
+      "pnp_rms_px": 0.12673547863960266,
+      "translation_m": 0.0020462935168897166,
+      "rotation_rad": 0.00869181934092266
+    },
+    {
+      "view": "view-031",
+      "pnp_rms_px": 0.16374696791172028,
+      "translation_m": 0.0026943041964861674,
+      "rotation_rad": 0.007069609240557548
+    },
+    {
+      "view": "view-032",
+      "pnp_rms_px": 0.15050587058067322,
+      "translation_m": 0.003243419491987256,
+      "rotation_rad": 0.006852669017240187
+    },
+    {
+      "view": "view-033",
+      "pnp_rms_px": 0.1661578267812729,
+      "translation_m": 0.000626485180564224,
+      "rotation_rad": 0.006513622991235463
+    },
+    {
+      "view": "view-034",
+      "pnp_rms_px": 0.17057061195373535,
+      "translation_m": 0.0016470832686880518,
+      "rotation_rad": 0.009407544434992032
+    },
+    {
+      "view": "view-035",
+      "pnp_rms_px": 0.08906089514493942,
+      "translation_m": 0.0011403913590989805,
+      "rotation_rad": 0.006290442453652427
+    },
+    {
+      "view": "view-036",
+      "pnp_rms_px": 0.11684875190258026,
+      "translation_m": 0.001254716594678552,
+      "rotation_rad": 0.003428133929028126
+    },
+    {
+      "view": "view-037",
+      "pnp_rms_px": 0.2623954117298126,
+      "translation_m": 0.004739351563627964,
+      "rotation_rad": 0.009228400322806952
+    },
+    {
+      "view": "view-038",
+      "pnp_rms_px": 0.14523285627365112,
+      "translation_m": 0.0026478010430931865,
+      "rotation_rad": 0.008211785160293613
+    },
+    {
+      "view": "view-039",
+      "pnp_rms_px": 0.20905086398124695,
+      "translation_m": 0.0005407785632088928,
+      "rotation_rad": 0.002937165215748628
+    },
+    {
+      "view": "view-040",
+      "pnp_rms_px": 0.20223288238048553,
+      "translation_m": 0.002976718117287896,
+      "rotation_rad": 0.01808276818097369
+    },
+    {
+      "view": "view-041",
+      "pnp_rms_px": 0.18242835998535156,
+      "translation_m": 0.005403251291737377,
+      "rotation_rad": 0.0249315316763909
+    },
+    {
+      "view": "view-042",
+      "pnp_rms_px": 0.2273712009191513,
+      "translation_m": 0.004493369674024174,
+      "rotation_rad": 0.02288164042863189
+    },
+    {
+      "view": "view-043",
+      "pnp_rms_px": 0.08104313910007477,
+      "translation_m": 0.0016037569163199726,
+      "rotation_rad": 0.010424401558391423
+    }
+  ],
+  "holdout": [
+    {
+      "view": "view-044",
+      "pnp_rms_px": 0.11187545955181122,
+      "translation_m": 0.0025842027919626555,
+      "rotation_rad": 0.004485086989499769
+    },
+    {
+      "view": "view-045",
+      "pnp_rms_px": 0.14446072280406952,
+      "translation_m": 0.004673349312572258,
+      "rotation_rad": 0.014410747031045367
+    },
+    {
+      "view": "view-046",
+      "pnp_rms_px": 0.10007964074611664,
+      "translation_m": 0.001565792258944242,
+      "rotation_rad": 0.010350269401549225
+    },
+    {
+      "view": "view-047",
+      "pnp_rms_px": 0.15073846280574799,
+      "translation_m": 0.005256440758456433,
+      "rotation_rad": 0.02529145699712081
+    },
+    {
+      "view": "view-048",
+      "pnp_rms_px": 0.15689894556999207,
+      "translation_m": 0.004881073210863658,
+      "rotation_rad": 0.022585114367218804
+    },
+    {
+      "view": "view-049",
+      "pnp_rms_px": 0.20615729689598083,
+      "translation_m": 0.009521439906716478,
+      "rotation_rad": 0.03200018292152692
+    }
+  ],
+  "holdout_complete": true,
+  "rejected": [],
+  "outliers": [],
+  "mount_rotation_span_deg": 175.2781580658948,
+  "secondary_rotation_rad": 3.4197292292023778,
+  "solver": {
+    "initial_method": "ANDREFF",
+    "initial_score": 0.004311197577682875,
+    "optimizer_success": true,
+    "optimizer_cost": 0.0001978225798624118,
+    "method_failures": {},
+    "joint_offset_fit": {
+      "observable": true,
+      "at_bound": false,
+      "limit_rad": 0.25,
+      "conditional_sensitivity_m_per_rad": 0.24155542329359647,
+      "relative_sensitivity": 0.7031191353082321,
+      "estimated_standard_error_rad": 0.0008942770284285458,
+      "scope": "training_views_only"
+    }
+  },
+  "model_consistency": {
+    "passed": true,
+    "translation_m": 3.0852009106758395e-08,
+    "rotation_deg": 2.325728468741937e-06
+  },
+  "joint_compensation": {
+    "joint_name": "proximal_roll_L_Joint",
+    "arm_q14_index": 1,
+    "offset_rad": 0.003790605290686228,
+    "offset_deg": 0.21718568495628143,
+    "usage_fk": "add offset_rad to the measured joint for FK"
+  }
+}

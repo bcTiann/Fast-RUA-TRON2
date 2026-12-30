@@ -9,6 +9,8 @@
 
 [移动底盘快速开始](docs/tron2-mobile.md) · [部署与只读验收](docs/tron2.md) · [机器人接口](harness/prompts/tron2/03_api.md) · [任务提示词](harness/prompts/tron2/)
 
+[206 与 560 实测标定和配置](harness/config/tron2-reference/) · [RoboDojo 仿真提示词](harness/prompts/tron2-robodojo/)
+
 ## 相比上游，改动在哪里？
 
 本分支基于 [Fast-RUA `172d879`](https://github.com/roboterax/Fast-RUA/tree/172d879753d07ed73526185e2f9de4a3bc79bb11)，在已有的 Franka 和 URAI 适配器旁新增了 [`real/tron2/`](harness/src/rua_harness/real/tron2/)。每轮如何请求模型、运行模型生成的代码、把结果交回模型，仍沿用[上游任务循环](harness/src/rua_harness/runtime/episode.py)。训练代码和原有机器人适配器保持不变。
@@ -18,6 +20,7 @@ harness/
 ├── config/tron2.requirements.txt       # Mac 端依赖
 ├── prompts/tron2/                     # 六章提示词与机器人接口说明
 ├── prompts/tron2-mobile/              # 移动版六章提示词
+├── prompts/tron2-robodojo/            # RoboDojo 仿真提示词
 ├── scripts/tron2/
 │   ├── setup.sh                       # 安装依赖、校验网格、离线试跑
 │   ├── run.sh                         # 从 Mac 启动任务
@@ -90,6 +93,8 @@ cd Fast-RUA-TRON2
 
 [Mobile setup](docs/tron2-mobile.md) · [Deployment guide (Chinese)](docs/tron2.md) · [Robot API](harness/prompts/tron2/03_api.md) · [Task prompts](harness/prompts/tron2/)
 
+[Reference configurations and calibrations for 206 and 560](harness/config/tron2-reference/) · [RoboDojo simulation prompts](harness/prompts/tron2-robodojo/)
+
 ## What changed from upstream?
 
 Starting from [Fast-RUA `172d879`](https://github.com/roboterax/Fast-RUA/tree/172d879753d07ed73526185e2f9de4a3bc79bb11), this branch adds [`real/tron2/`](harness/src/rua_harness/real/tron2/) alongside the existing Franka and URAI adapters. It reuses the upstream [episode loop](harness/src/rua_harness/runtime/episode.py) and leaves the training code and existing robot adapters unchanged.
@@ -99,6 +104,7 @@ harness/
 ├── config/tron2.requirements.txt       # Mac dependencies
 ├── prompts/tron2/                     # Six prompt chapters and robot API
 ├── prompts/tron2-mobile/              # Mobile prompt chapters
+├── prompts/tron2-robodojo/            # RoboDojo simulation prompts
 ├── scripts/tron2/
 │   ├── setup.sh                       # Install, verify meshes and preview offline
 │   ├── run.sh                         # Launch a task from the Mac

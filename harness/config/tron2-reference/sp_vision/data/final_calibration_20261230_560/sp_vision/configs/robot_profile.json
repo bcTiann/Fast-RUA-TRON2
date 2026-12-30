@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "profile_id": "DACH_TRON2B_560",
+  "camera": {
+    "color_topic": "/camera/top/color/image_raw/compressed",
+    "joint_state_topic": "/joint_states",
+    "max_state_skew_ms": 100
+  }
+}
