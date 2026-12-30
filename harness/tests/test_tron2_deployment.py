@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -47,10 +48,13 @@ def test_worker_and_mirror(monkeypatch, installation):
     assert shlex.split(remote)[1] == "/srv/our project's copy"
     assert shlex.split(remote)[4] == "$HOME/env one/bin/python"
     commands = []
+    monkeypatch.setattr(viewer, "protected_args", lambda: False)
     monkeypatch.setattr(subprocess, "run", lambda args, **kw: commands.append(args))
     viewer.sync("example-20260101T000001", "1", ["ssh"], worker, installation.parent)
-    assert "team-gpu:example-20260101T000001/" in commands[0]
-    assert shlex.split(commands[0][commands[0].index("--rsync-path")+1])[1].startswith("/srv/our project's copy/")
+    host, source = commands[0][-2].split(":", 1)
+    assert host == "team-gpu"
+    assert shlex.split(source) == ["/srv/our project's copy/output/fast_rua/tron2_real/example-20260101T000001/"]
+
     def inspect(args):
         assert args.profile == installation
         assert args.worker_host == "other"
@@ -145,3 +149,27 @@ def test_gateway_image_session():
     small = gateway.ImageCache(max_bytes=1)
     assert small.restore(client.encode(body, refresh=True), 96)
     assert not small.restore(wire(), 96)
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync not installed")
+def test_dashboard_real_rsync(tmp_path):
+    viewer = script(SCRIPTS / "viewer_sync.py")
+    project = tmp_path / "our team's workspace"
+    episode = "sample-20261209T010203"
+    src = project / "output files" / episode
+    src.mkdir(parents=True)
+    (src / "result.json").write_text("{}")
+    (src / "recording.mp4").write_text("excluded")
+    # Emulate the SSH shell locally. Only the synthetic endpoint is accepted.
+    shell = tmp_path / "local-shell"
+    shell.write_text("""#!/bin/sh
+[ "$1" = mock ] || exit 9
+shift
+exec /bin/sh -c "$*"
+""")
+    shell.chmod(0o700)
+    worker = dict(worker_host="mock", remote_repo=project, out=Path("output files"))
+    dest = tmp_path / "mirror"
+    viewer.sync(episode, "", [str(shell)], worker, dest)
+    assert (dest / episode / "result.json").read_text() == "{}"
+    assert not (dest / episode / "recording.mp4").exists()

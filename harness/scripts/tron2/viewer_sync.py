@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -60,6 +61,15 @@ def watch(out=deployment.OUTPUT):
         time.sleep(1.5)
 
 
+@lru_cache(maxsize=1)
+def protected_args():
+    # Modern rsync sends the path via the protocol. Apple openrsync and
+    # rsync 2.x pass the source operand through the remote shell instead.
+    help_text = subprocess.run(["rsync", "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True).stdout
+    return "--secluded-args" in help_text or "--protect-args" in help_text
+
+
 def sync(name, latest, ssh, worker, mirror):
     if not EPISODE.fullmatch(name) or (latest and not latest.isdecimal()):
         raise ValueError("Invalid episode or snapshot name")
@@ -71,13 +81,16 @@ def sync(name, latest, ssh, worker, mirror):
     include = [*FILES, "pictures/", "pictures/*.jpg", "pictures/*.png", "pictures/*.jpeg"]
     if latest:
         include += ["snapshots/", f"snapshots/{latest}/", f"snapshots/{latest}/*.png"]
-    # Keep spaces and shell metacharacters out of the rsync source operand.
-    remote = worker["remote_repo"] / worker["out"]
-    cd = f"cd {deployment.remote_expr(remote)} && exec rsync"
-    cmd = ["rsync", "-rt", "-e", shlex.join(ssh), "--rsync-path", cd]
+    remote = worker["remote_repo"] / worker["out"] / name
+    source = str(remote).removeprefix("~/") + "/"
+    cmd = ["rsync", "-rt", "-e", shlex.join(ssh)]
+    if protected_args():
+        cmd.append("-s")
+    else:
+        source = shlex.quote(source)
     for item in include:
         cmd.extend(["--include", "/" + item])
-    cmd += ["--exclude", "*", f"{worker['worker_host']}:{name}/", str(dest) + "/"]
+    cmd += ["--exclude", "*", f"{worker['worker_host']}:{source}", str(dest) + "/"]
     subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=120, check=True)
 
 
