@@ -11,6 +11,6 @@
 
 - [运行配置](sp_vision/configs/) 保留运行环境的相机话题、机械模型映射和采集参数。主控地址、相机网络地址和 SSH 登录信息已替换成不可连接的示例值。
 - [560 标定时的采集配置](sp_vision/data/final_calibration_20261230_560/sp_vision/configs/) 用于复核标定板和采集参数。这里的 robot_profile.json 只记录标定信息，不包含真机控制地址。
-- 参考目录只带 JSON。实际加载时按[移动版部署说明](../../../docs/tron2-mobile.md)准备校准工具、运动学代码和模型文件。不要用这里的配置覆盖现有设备配置。
+- 相机 FK 读取器和 assembly.urdf 来自 [840c8a3](https://github.com/zengxiong111/tron2_camera_calibration/tree/840c8a35e4c6036997f1064e4ca0b7996fe4cfdf/sp_vision)。只读取关节树，不需要 ROS 和外部标定代码。不要用这里的配置覆盖现有设备配置。
 
 配置来源为 [tron2_camera_calibration](https://github.com/zengxiong111/tron2_camera_calibration)，随附[原项目许可](LICENSE)。此处未包含密钥、原始采集图像、录像或模型权重。

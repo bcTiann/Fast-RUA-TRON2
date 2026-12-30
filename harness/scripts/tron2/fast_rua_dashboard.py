@@ -11,6 +11,7 @@ import json
 import math
 import os
 import time
+import sys
 from pathlib import Path
 import re
 from html import escape
@@ -22,7 +23,14 @@ ROOT = Path(__file__).resolve().parents[3]
 
 DATA = ROOT / "output/fast_rua"
 MIRROR = os.environ.get("FAST_RUA_MIRROR") == "1"
-EPISODES = DATA / ("tron2_wa800" if MIRROR else "tron2_real")
+sys.path.insert(0, str(ROOT / "harness/src"))
+from rua_harness.real.tron2 import deployment
+
+_, WORKER = deployment.defaults(*deployment.load())
+HOST = WORKER["worker_host"]
+EPISODES, STATUS = deployment.mirror_paths(DATA, WORKER)
+if not MIRROR:
+    EPISODES = ROOT / WORKER["out"]
 
 
 def movie_for(episode):
@@ -32,11 +40,11 @@ def movie_for(episode):
 
 @st.fragment(run_every=5)
 def sync_badge():
-    last = read_json(DATA / ".viewer-sync.json").get("time", 0)
+    last = read_json(STATUS).get("time", 0)
     if time.time() - last < 45:
-        st.caption("●  wA800 已连接 · 录像保存在 Mac")
+        st.caption(f"●  {HOST} 已连接 · 本地录像优先")
     else:
-        st.caption("wA800 同步连接中 · 显示本地记录")
+        st.caption(f"{HOST} 同步连接中 · 显示本地记录")
 
 
 @st.fragment(run_every=3)

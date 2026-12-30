@@ -23,6 +23,23 @@ from rua_harness.real.tron2.mobile_drive import RoboCasaDrive
 from rua_harness.real.tron2.mobile_proxy import Robot
 from rua_harness.runtime.card import PROMPTS, system_prompt
 
+from pathlib import Path
+import numpy as np
+from rua_harness.real.tron2.calibration import Tron2Calibration
+from rua_harness.real.tron2.tabletop import TableTracker
+
+root = Path("harness/config/tron2-reference")
+for stamp, tag in [("20261209", ""), ("20261230_560", "_560")]:
+    calibration = Tron2Calibration(root / f"sp_vision/data/final_calibration_{stamp}/calibration_bundle.json", root)
+    table = TableTracker(calibration, root / f"tables/tron2_table{tag}.json", height_only=bool(tag))
+    if table.table is None:
+        raise SystemExit(f"Reference table mismatch for {stamp}")
+    for camera, spec in calibration.cameras.items():
+        pose = calibration.pose_cv(camera, {joint: 0.0 for joint, _ in spec.ros_to_urdf})
+        if pose.shape != (4, 4) or not np.isfinite(pose).all() or not np.allclose(pose[3], (0, 0, 0, 1)):
+            raise SystemExit(f"Invalid reference camera transform for {stamp}/{camera}")
+    print(f"Reference {stamp}: table and three camera transforms OK")
+
 name = PROMPT_FOLDERS[MOBILE_PROMPT]
 chapters = sorted((PROMPTS / name).glob("*.md"))
 if len(chapters) != 6 or any(not chapter.read_text(encoding="utf-8").strip() for chapter in chapters):

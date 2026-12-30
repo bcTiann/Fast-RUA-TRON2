@@ -507,7 +507,9 @@ def make_bridge(
     bridge.preview = preview
     if mobile:
         from .mobile_bridge import MobileBase
-        bridge.mobile = MobileBase.load(calibration, client, sdk_host)
+        robot = json.loads(profile_path.read_text())["robot"]
+        options = {key: robot[key] for key in ("status_port", "pivot_m") if key in robot}
+        bridge.mobile = MobileBase.load(calibration, client, sdk_host, **options)
         bridge.tables = mobile_tables
     try:
         client.connect()

@@ -35,11 +35,11 @@ def _compose(start, delta):
     return x + dx, y + dy, _wrap(h + delta[2])
 
 
-def _mount(center):
+def _mount(center, pivot=PIVOT):
     # Both origins are zero at reset, so subtract the *initial* lever arm too.
     x, y, h = center
-    dx, dy = _rotate(PIVOT, 0, h)
-    return x + (dx - PIVOT), y + dy, h
+    dx, dy = _rotate(pivot, 0, h)
+    return x + (dx - pivot), y + dy, h
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,10 @@ class Drive:
 class RoboCasaDrive:
     """Bind drive() once. The underlying controller still moves the wheel centre."""
 
-    def __init__(self, run_segments):
+    def __init__(self, run_segments, *, pivot_m=PIVOT):
+        self.pivot = _number(pivot_m)
+        if self.pivot < 0:
+            raise ValueError("robot.pivot_m must be non-negative")
         self.run_segments = run_segments
         self._minimum = MIN_MOVE
         self._position_tol = POSITION_TOL
@@ -71,7 +74,7 @@ class RoboCasaDrive:
         """Arm-base (x, y, heading) in the initial episode frame."""
         if self._center is None:
             raise RuntimeError("上次动作中断，积分不完整。请重新建立本局起点")
-        return _mount(self._center)
+        return _mount(self._center, self.pivot)
 
     def _finish_turn(self, actual, target):
         """Account for steering scrub observed during the lateral leg."""
@@ -79,11 +82,11 @@ class RoboCasaDrive:
         # Desired wheel centre relative to the measured one, in the body
         # frame *now*. A perfectly symmetric turn makes both components zero.
         dx, dy = _rotate(target[0] - actual[0], target[1] - actual[1], -actual[2])
-        arm_x, arm_y = _rotate(PIVOT, 0, yaw)
-        cross, along = dx + (PIVOT - arm_x), dy - arm_y
+        arm_x, arm_y = _rotate(self.pivot, 0, yaw)
+        cross, along = dx + (self.pivot - arm_x), dy - arm_y
         # The final yaw can still contribute this much arm-base error. Only
         # correct cross-track drift that consumes the remaining position budget.
-        margin = 2 * PIVOT * math.sin(math.radians(self._angle_tol) / 2)
+        margin = 2 * self.pivot * math.sin(math.radians(self._angle_tol) / 2)
         budget = self._position_tol - margin
         return (
             cross if abs(cross) > max(self._minimum[0], budget) else 0.0,
@@ -107,7 +110,7 @@ class RoboCasaDrive:
         if turn:
             # In the halfway heading the chord from the old to the required
             # wheel centre is exactly lateral. No global X/Y correction needed.
-            side = -2 * PIVOT * math.sin(math.radians(turn) / 2)
+            side = -2 * self.pivot * math.sin(math.radians(turn) / 2)
             if abs(side) <= self._minimum[1]:
                 if abs(side) > self._position_tol:
                     raise ValueError("补偿横移低于控制器下限且偏移超出容差，未移动")

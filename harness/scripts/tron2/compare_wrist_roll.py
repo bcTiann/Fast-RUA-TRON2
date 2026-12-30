@@ -74,9 +74,9 @@ class ForearmCheck(Tron2MoveJCollisionCheck):
                 raise Tron2SelfCollision(links, fraction, -distance)
 
 
-def initialize(calibration_root):
+def initialize(calibration_root, calibration=None):
     cal = ik.Tron2Calibration(
-        calibration_root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json",
+        calibration or calibration_root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json",
         calibration_root,
     )
     MODELS.clear()
@@ -139,6 +139,7 @@ def grid_cases(base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--calibration", type=Path, help="Override the legacy fixed-arm bundle")
     parser.add_argument("--calibration-root", type=Path, default=Path.home()/"tron2_camera_calibration")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
@@ -153,7 +154,7 @@ def main():
     start = time.monotonic()
     keys, jobs = zip(*cases)
     with mp.get_context("spawn").Pool(args.workers, initializer=initialize,
-                                      initargs=(args.calibration_root,)) as pool:
+                                      initargs=(args.calibration_root, args.calibration)) as pool:
         rows = []
         for key, results in zip(keys, pool.imap(run, jobs, chunksize=4), strict=True):
             rows.append([*key, *results])

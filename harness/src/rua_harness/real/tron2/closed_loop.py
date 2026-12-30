@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlsplit
 
 
+from . import deployment
 from . import CHAPTER_PROMPTS, MOBILE_PROMPT, DEFAULT_PROMPT, GRASP_OFFSETS_MM, PROMPT_FOLDERS, grasp_offset
 
 _BUNDLE = Path("sp_vision/data/final_calibration_20261209/calibration_bundle.json")
@@ -75,7 +76,7 @@ def _episode_args(parser: argparse.ArgumentParser) -> None:
         help="History images. tron2 uses 96 on an upgraded local Qwen gateway, otherwise 20. Other prompts default to 12.",
     )
     parser.add_argument("--task-name", type=_nonempty, help="Task label used by the episode record")
-    parser.add_argument("--out", type=Path, default=Path("output/fast_rua/tron2_real"))
+    parser.add_argument("--out", type=Path, default=Path(deployment.OUTPUT))
     _model_args(parser)
     parser.add_argument(
         "--symmetric-ik", action="store_true",
@@ -356,10 +357,12 @@ def _linux_command(args, *command) -> str:
         "uv", "run", "--offline", "--active", "--no-project", "python", "-u",
         "-m", _MODULE, *command,
     ])
+    script = getattr(args, "planner_script", None)
     return "\n".join((
         "set -eu",
-        f'cd "$HOME"/{shlex.quote(str(args.remote_repo))}',
-        f'export VIRTUAL_ENV="$HOME"/{shlex.quote(str(args.remote_venv))}',
+        f"export TRON2_LIMX_PLANNER={shlex.quote(script)}" if script else "",
+        f'cd {deployment.remote_expr(args.remote_repo)}',
+        f'export VIRTUAL_ENV={deployment.remote_expr(args.remote_venv)}',
         'export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"',
         'export PYTHONPATH="$PWD/harness/src${PYTHONPATH:+:$PYTHONPATH}"',
         f"exec {worker}",
@@ -438,6 +441,15 @@ def _wait_for_ssh_exit(ssh: subprocess.Popen) -> None:
             ssh.wait(timeout=2.0)
 
 
+def _check_worker_planner(args):
+    command = _linux_command(args, "check-planner")
+    result = subprocess.run(["ssh", "-T", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+                             "--", args.worker_host, command], timeout=25)
+    if result.returncode:
+        raise RuntimeError("LimX launcher unavailable. Check planner.remote_script on the worker. "
+                           "The robot was not connected.")
+
+
 def _run(args: argparse.Namespace) -> int:
     _preflight(args)
     from .bridge import make_bridge
@@ -449,7 +461,7 @@ def _run(args: argparse.Namespace) -> int:
         args.calibration_root,
     )
     profile_path = args.profile or args.calibration_root / _PROFILE
-    robot = json.loads(profile_path.read_text(encoding="utf-8"))["robot"]
+    robot = deployment.robot_settings(profile_path, calibration)
     mobile = args.prompt == MOBILE_PROMPT
     stop_key = os.environ.get("TRON2_STOP_TOKEN") if mobile and not args.check else None
     port = 0
@@ -471,6 +483,8 @@ def _run(args: argparse.Namespace) -> int:
                 preview = SharedPreview(folder)
                 print(f"LimX preview · Mac ARM64 {preview.status}", file=sys.stderr, flush=True)
             else:
+                if not args.check:
+                    _check_worker_planner(args)
                 print("LimX preview · worker QEMU", file=sys.stderr, flush=True)
         recorder = None
         if args.record:
@@ -478,6 +492,7 @@ def _run(args: argparse.Namespace) -> int:
 
             recorder = stack.enter_context(EpisodeRecording(
                 profile_path, host=args.worker_host, repo=args.remote_repo, remote_out=args.out,
+                **({"upload": True} if args.upload_recording else {}),
             ))
         server = stack.enter_context(make_bridge(
             calibration, profile_path, port, token,
@@ -531,10 +546,10 @@ def main(argv: list[str] | None = None) -> int:
     preview = commands.add_parser("preview", help="Manage the offline Mac planning VM")
     preview.add_argument("action", choices=("start", "status", "stop"))
     run = commands.add_parser("run", help="Connect the Wi-Fi robot to the Linux episode")
-    run.add_argument("--worker-host", default="wA800")
+    run.add_argument("--worker-host", default=deployment.WORKER)
     run.add_argument("--bridge-port", type=int, default=48711, help="Remote loopback port on the worker")
-    run.add_argument("--remote-repo", type=Path, default=Path("Fast-RUA-TRON2"), help="Path relative to worker home")
-    run.add_argument("--remote-venv", type=Path, default=Path("fast-rua-runtime/python"))
+    run.add_argument("--remote-repo", type=Path, default=Path(deployment.REPO), help="Absolute or relative to worker home")
+    run.add_argument("--remote-venv", type=Path, default=Path(deployment.VENV))
     run.add_argument(
         "--remote-calibration-root", type=Path,
         default=Path("output/fast_rua/tron2_real/calibration"),
@@ -544,6 +559,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--calibration-root", type=Path, default=Path.home() / "tron2_camera_calibration")
     run.add_argument("--calibration", type=Path)
     run.add_argument("--record", action="store_true", help="Record the three RGB cameras and save the episode MP4")
+    run.add_argument("--upload-recording", action="store_true", help="Also send the completed MP4 to the worker")
     _episode_args(run)
 
     calibrate = commands.add_parser("calibrate-table", help="Replace the saved fixed table using head RGB-D only")
@@ -565,7 +581,40 @@ def main(argv: list[str] | None = None) -> int:
     _model_args(probe)
     probe.add_argument("--sam3-url")
 
+    commands.add_parser("check-planner", help="Validate the worker LimX launcher without starting it")
+    for sub in (preview, run, calibrate):
+        sub.add_argument("--config", type=Path, help="Workstation deployment JSON")
+    if argv and argv[0] in ("preview", "run", "calibrate-table") and not {"--help", "-h"}.intersection(argv):
+        pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        pre.add_argument("--config")
+        try:
+            cfg, path = deployment.load(pre.parse_known_args(argv[1:])[0].config)
+            local, remote = deployment.defaults(cfg, path)
+            planner = cfg.get("planner", {})
+            calibrate.set_defaults(**local)
+            run.set_defaults(**local, **remote, planner_script=planner.get("remote_script"))
+            if "mode" in planner:
+                os.environ["TRON2_LIMX_PREVIEW"] = planner["mode"]
+            if "preview_dir" in planner:
+                os.environ["TRON2_PREVIEW_DIR"] = planner["preview_dir"]
+                if planner.get("mode", "auto") != "qemu" and not Path(planner["preview_dir"]).expanduser().is_dir():
+                    raise ValueError("planner.preview_dir does not exist")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(f"Invalid deployment configuration: {exc}")
     args = parser.parse_args(argv)
+    if args.command == "run":
+        try:
+            deployment.check_host(args.worker_host)
+            deployment.port(args.bridge_port)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.upload_recording and not args.record:
+            parser.error("--upload-recording requires --record")
+    if args.command == "check-planner":
+        path = deployment.planner_path()
+        if not path.is_file() or not path.stat().st_size or subprocess.run(["bash", "-n", str(path)]).returncode:
+            parser.error(f"Missing or invalid LimX launcher: {path}")
+        return 0
     if args.command == "preview":
         from .mac_preview import preview_runtime
         from .preview_service import control
@@ -592,7 +641,10 @@ def main(argv: list[str] | None = None) -> int:
                 frames = load_snapshot(calibration, args.snapshot)
             else:
                 from .live import capture_live
-                frames = capture_live(calibration, args.profile or root / _PROFILE, 15., 60. if mobile else 30.)
+                profile = args.profile or root / _PROFILE
+                if args.profile:
+                    deployment.robot_settings(profile, calibration)
+                frames = capture_live(calibration, profile, 15., 60. if mobile else 30.)
             path = mobile_table_path(robot_id) if mobile else TABLE_PATH
             table = TableTracker(calibration, path, height_only=mobile).calibrate(frames["head"])
         except (OSError, RuntimeError, ValueError) as exc:
@@ -659,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         return 128 + exc.signum
     except KeyboardInterrupt:
         return 130
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         print(f"Fast-RUA TRON2: {exc}", file=sys.stderr)
         return 2
 

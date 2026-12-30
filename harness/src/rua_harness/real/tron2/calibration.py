@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 
 import numpy as np
+
+from . import urdf_fk
 
 _FRAME_CONVENTION = (
     "T_parent_camera_cv maps OpenCV optical frame (+x right, +y down, +z forward)"
@@ -48,27 +48,6 @@ def _json_file(path: Path) -> tuple[dict, dict[str, str]]:
     return doc, _file_record(path, raw)
 
 
-def _calibration_fk(path: Path) -> tuple[ModuleType, dict[str, str]]:
-    """Load the selected checkout's existing FK helpers without leaving import paths modified."""
-    raw = path.read_bytes()
-    module = ModuleType("_rua_tron2_calibration_fk")
-    module.__file__ = str(path)
-    parent = str(path.parent)
-    added = parent not in sys.path
-    prev_dont_write = sys.dont_write_bytecode
-    if added:
-        sys.path.insert(0, parent)
-    sys.dont_write_bytecode = True
-    try:
-        # Execute the known calibration module without writing bytecode to its checkout.
-        exec(compile(raw, str(path), "exec"), module.__dict__)
-    finally:
-        sys.dont_write_bytecode = prev_dont_write
-        if added and parent in sys.path:
-            sys.path.remove(parent)
-    return module, _file_record(path, raw)
-
-
 def _matrix(value, shape: tuple[int, ...], label: str) -> np.ndarray:
     array = np.asarray(value, dtype=np.float64)
     if array.shape != shape or not np.isfinite(array).all():
@@ -78,7 +57,7 @@ def _matrix(value, shape: tuple[int, ...], label: str) -> np.ndarray:
 
 
 class Tron2Calibration:
-    """Read an exported bundle and use its original calibration checkout for FK."""
+    """Read an exported bundle and use the bundled URDF reader for FK."""
 
     def __init__(self, bundle: Path, calibration_root: Path):
         bundle = Path(bundle).expanduser().resolve(strict=True)
@@ -92,7 +71,8 @@ class Tron2Calibration:
         if not isinstance(entries, dict) or not _CONFIGS.keys() <= entries.keys():
             raise ValueError(f"Head and both wrist calibrations are required in {bundle}")
 
-        fk, fk_source = _calibration_fk(config_dir / "calibration.py")
+        source = Path(urdf_fk.__file__)
+        fk_source = _file_record(source, source.read_bytes())
         self.cameras: dict[str, CalibratedCamera] = {}
         sources = {}
         self.base_link = None
@@ -114,7 +94,7 @@ class Tron2Calibration:
             self.cameras[name] = camera
             sources[name] = {"config": config_record, **records}
 
-        self._model = fk.UrdfKinematics(urdf)
+        self._model = urdf_fk.UrdfKinematics(urdf)
         self.provenance = {
             "robot_accid": doc["robot_accid"],
             "bundle": bundle_record,

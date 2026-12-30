@@ -2,6 +2,11 @@
 # Start a single- or dual-GPU Fast-RUA/DFlash2 service with the A100 serving environment.
 set -euo pipefail
 
+image_limit=${FAST_RUA_IMAGES_MAX:-20}
+if [[ ! $image_limit =~ ^([1-9][0-9]?|100)$ ]]; then
+    echo 'FAST_RUA_IMAGES_MAX must be between 1 and 100' >&2
+    exit 2
+fi
 gpu_pair=${1:-}
 port=${2:-47851}
 startup_seconds=${CAPX_A100_STARTUP_SECONDS:-1200}
@@ -137,7 +142,7 @@ setsid nohup "$python" "$vllm" serve "$model" \
     --reasoning-parser qwen3 --default-chat-template-kwargs '{"enable_thinking":false}' \
     --attention-backend FLASH_ATTN \
     --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,4,8,256,512,768,1024,1536,2048,3072,4096]}' \
-    --limit-mm-per-prompt '{"image":20,"video":0}' --skip-mm-profiling \
+    --limit-mm-per-prompt "{\"image\":$image_limit,\"video\":0}" --skip-mm-profiling \
     --enable-auto-tool-choice --tool-call-parser qwen3_xml \
     --override-generation-config '{"temperature":0.0,"max_new_tokens":8192}' \
     --mamba-cache-mode align --block-size 128 --safetensors-load-strategy prefetch \

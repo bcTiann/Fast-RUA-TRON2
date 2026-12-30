@@ -1,0 +1,29 @@
+{
+  "robot": {
+    "host": "controller.example.invalid", "port": 5000,
+    "accid": "DACH_TRON2B_REPLACE", "status_port": 8888, "pivot_m": 0.2114244
+  },
+  "camera": {
+    "ros2_ssh": {"host": "sensor.example.invalid", "ros_setup": "/opt/ros/foxy/setup.bash", "ros_domain_id": 0},
+    "topics": {
+      "joints": "/joint_states",
+      "color": {
+        "head": "/camera/top/color/image_raw/compressed",
+        "left_wrist": "/camera/left/color/image_resized/compressed",
+        "right_wrist": "/camera/right/color/image_resized/compressed"
+      }
+    }
+  },
+  "calibration": {
+    "root": "harness/config/tron2-reference",
+    "bundle": "~/robot-data/calibration_bundle.json"
+  },
+  "inference": {
+    "host": "team-gpu.example.invalid", "repo": "Fast-RUA-TRON2",
+    "venv": "fast-rua-runtime/python", "model": "qwen",
+    "remote_calibration_root": "harness/config/tron2-reference",
+    "remote_calibration": "/data/robot-data/calibration_bundle.json"
+  },
+  "planner": {"mode": "qemu", "remote_script": "/opt/tron2/movep.sh"},
+  "dashboard": {"port": 8501}
+}

@@ -17,8 +17,8 @@ PERIOD = 0.025
 FRESH = {"mode": 1.6, BASE: 0.35}
 
 
-def _mode(host):
-    conn = HTTPConnection(host, 8888, timeout=2)
+def _mode(host, status_port=8888):
+    conn = HTTPConnection(host, status_port, timeout=2)
     try:
         conn.request("GET", "/get_robot_info")
         response = conn.getresponse()
@@ -62,7 +62,8 @@ def _velocity(packet, robot_id):
 class Feedback:
     """No actuator calls. All expiry times use the Mac monotonic clock."""
 
-    def __init__(self, client, host, cancelled):
+    def __init__(self, client, host, cancelled, status_port=8888):
+        self.status_port = status_port
         self.host, self.cancelled = host, cancelled
         self.client = client
         self.lock = threading.Lock()
@@ -76,7 +77,7 @@ class Feedback:
             if topic == "mode":
                 while not self.done.is_set():
                     started = time.monotonic()
-                    self.update(topic, _mode(self.host), started)
+                    self.update(topic, _mode(self.host, self.status_port), started)
                     self.done.wait(0.6)
             else:
                 while not self.done.is_set():
@@ -145,7 +146,8 @@ class Feedback:
 class Chassis:
     """One episode. Cancellation persists until a new episode establishes its origin."""
 
-    def __init__(self, client, host):
+    def __init__(self, client, host, status_port=8888):
+        self.status_port = status_port
         self.client, self.host = client, host
         self.cancelled = threading.Event()
 
@@ -172,7 +174,7 @@ class Chassis:
         _reply(self.client.request(DRIVE, payload, timeout_sec=0.16), self.client.accid)
 
     def run(self, perform):
-        feedback = Feedback(self.client, self.host, self.cancelled)
+        feedback = Feedback(self.client, self.host, self.cancelled, self.status_port)
         try:
             feedback.start()
             initial = self.sample(feedback)

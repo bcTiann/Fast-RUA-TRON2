@@ -19,6 +19,7 @@ from time import monotonic
 import cv2
 import numpy as np
 
+from .deployment import remote_expr
 from .live import _COLOR_TOPICS, _connection, _ros_environment
 
 
@@ -82,9 +83,9 @@ def _rgb_agent():
 
 
 def _recording_command(profile_path):
-    command, setup, domain, _ = _connection(profile_path)
+    command, setup, domain, topics = _connection(profile_path)
     program = inspect.getsource(_rgb_agent) + "\n_rgb_agent()\n"
-    config = json.dumps({"topics": _COLOR_TOPICS, "fps": _FPS})
+    config = json.dumps({"topics": topics.get("color", _COLOR_TOPICS), "fps": _FPS})
     remote = _ros_environment(setup, domain) + f"exec python3 -u -c {shlex.quote(program)} {shlex.quote(config)}"
     return [*command, f"bash -c {shlex.quote(remote)}"]
 
@@ -170,7 +171,7 @@ def _upload_recording(path: Path, *, host: str, repo: Path, episode: PurePosixPa
     scratch = shlex.quote(str(episode / ".recording.XXXXXXXX"))
     command = "\n".join((
         "set -eu",
-        f'cd "$HOME"/{shlex.quote(str(repo))}',
+        f'cd {remote_expr(repo)}',
         f"test -d {shlex.quote(str(episode))}",
         f"temporary=$(mktemp {scratch})",
         """trap 'rm -f -- "$temporary"' EXIT""",
@@ -191,8 +192,9 @@ class EpisodeRecording:
     """Capture independently on the Mac and attach the finished MP4 to its episode."""
 
     def __init__(self, profile_path: Path, *, host: str, repo: Path, remote_out: Path,
-                 local_root: Path = Path("output/fast_rua/tron2_recordings")):
+                 upload: bool = False, local_root: Path = Path("output/fast_rua/tron2_recordings")):
         self.profile_path = profile_path
+        self.upload = upload
         self.host = host
         self.repo = repo
         self.remote_out = PurePosixPath(remote_out)
@@ -308,9 +310,7 @@ class EpisodeRecording:
             self._scratch.rename(destination)
             self._movie = destination / "recording.mp4"
             print(json.dumps({"recording": str(self._movie.resolve())}), flush=True)
-            # The Mac dashboard reads the local MP4 by episode name.
-            worker = self.host.rsplit("@", 1)[-1].casefold()
-            if self.episode is not None and worker not in {"wa800", "a100"}:
+            if self.episode is not None and self.upload:
                 _upload_recording(self._movie, host=self.host, repo=self.repo, episode=self.episode)
                 print(json.dumps({"episode_recording": str(self.episode / "recording.mp4")}), flush=True)
         except (OSError, subprocess.SubprocessError) as error:

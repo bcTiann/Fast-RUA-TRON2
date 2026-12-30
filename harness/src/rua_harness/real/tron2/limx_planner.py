@@ -44,8 +44,8 @@ class LimXPlanner:
 
     def __init__(self, names, calibration, script=None, *, bridge=None):
         self.bridge = bridge
-        default = Path.cwd().parent / "RoboDojo-TRON2/env/robot_manager/tron2_arm/movep.sh"
-        self.script = Path(script or os.environ.get("TRON2_LIMX_PLANNER", default)).expanduser()
+        from .deployment import planner_path
+        self.script = Path(script).expanduser() if script else planner_path()
         self.checker = Tron2MoveJCollisionCheck(tuple(names), calibration)
         self.proc = None
         self.cache = OrderedDict()

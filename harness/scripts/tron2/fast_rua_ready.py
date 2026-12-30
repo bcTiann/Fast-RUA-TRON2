@@ -89,19 +89,35 @@ def prepare(client: Tron2OfficialClient) -> np.ndarray:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="10.192.1.2", help="TRON2 controller host")
-    parser.add_argument("--port", type=int, default=5000, help="TRON2 controller port")
-    parser.add_argument("--robot-id", help="Controller account ID (defaults to local calibration)")
+    from rua_harness.real.tron2 import deployment
+
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--calibration", type=Path)
+    parser.add_argument("--robot-id")
+    parser.add_argument("--host")
+    parser.add_argument("--port", type=int)
     args = parser.parse_args()
-    if not args.robot_id:
-        bundle = Path.home() / "tron2_camera_calibration/sp_vision/data/final_calibration_20261209/calibration_bundle.json"
-        try:
-            args.robot_id = json.loads(bundle.read_text())["robot_accid"]
-        except (OSError, ValueError, KeyError):
-            parser.error("Specify --robot-id for the connected robot")
-    client = Tron2OfficialClient(host=args.host, port=args.port, accid=args.robot_id)
+    try:
+        cfg, path = deployment.load(args.config)
+        local, _ = deployment.defaults(cfg, path)
+        profile = args.profile or local.get("profile")
+        robot = deployment.robot_settings(profile) if profile else {}
+        bundle = args.calibration or local.get("calibration")
+        measured = json.loads(bundle.expanduser().read_text())["robot_accid"] if bundle else None
+        ids = {value for value in (args.robot_id, measured, robot.get("accid")) if value}
+        host = args.host or robot.get("host")
+        if not host or len(ids) != 1:
+            parser.error("Set a profile or --host and one matching robot ID (--robot-id or calibration)")
+        robot_id = ids.pop()
+        port = deployment.port(args.port if args.port is not None else robot.get("port", 5000))
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
+    client = Tron2OfficialClient(host=host, port=port, accid=robot_id)
     try:
         client.connect()
+        if client.request("request_get_joint_state", {}).get("accid") != robot_id:
+            raise RuntimeError("Missing or mismatched controller ID. No MoveJ sent.")
         q = prepare(client)
     except (OSError, RuntimeError, ValueError, WebSocketException) as error:
         print(f"TRON2 preparation stopped: {error}", file=sys.stderr)

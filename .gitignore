@@ -30,3 +30,6 @@ MUJOCO_LOG.TXT
 /robot_profile.json
 /.env
 /.env.local
+
+# Local workstation and robot endpoints
+/harness/config/tron2.local.json

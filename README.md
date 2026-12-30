@@ -72,6 +72,8 @@ cd Fast-RUA-TRON2
 ./harness/scripts/tron2/run.sh run --help
 ```
 
+新同事可以从[本机配置样例](harness/config/tron2.example.json)开始。按[移动版快速开始](docs/tron2-mobile.md)填写设备、相机、标定、推理机和规划器。运行入口与看板共用被 Git 忽略的 `harness/config/tron2.local.json`。在没有机器人时，`./harness/scripts/tron2/setup.sh --check` 可离线核对参考标定与动作预览。
+
 按照[部署指南](docs/tron2.md)配置 Linux 任务环境、模型权重、真机连接和相机标定。固定双臂六章提示词用 `--prompt tron2`，移动双臂用 `--prompt tron2-mobile --motion-backend limx`，省略时沿用早期的 `v1`。运动后端默认为 `move-j`，使用 LimX 预览时指定 `--prompt tron2 --motion-backend limx`。
 
 **首次连接真机请使用 `run --check`**，该模式只观察并禁用运动。去掉 `--check` 后，程序能向真机下发双臂、夹爪及移动版底盘指令。
@@ -155,6 +157,8 @@ cd Fast-RUA-TRON2
 ./harness/scripts/tron2/setup.sh
 ./harness/scripts/tron2/run.sh run --help
 ```
+
+Copy [the example](harness/config/tron2.example.json) to `harness/config/tron2.local.json` on the workstation. Set your controller ID, sensor SSH target, calibration paths, worker and planner. The local file is ignored by Git. The launcher and `./harness/scripts/tron2/dashboard.sh` read the same file. Run `./harness/scripts/tron2/setup.sh --check` to verify reference camera transforms and a turn plan offline.
 
 Follow the [deployment guide](docs/tron2.md) to set up the Linux worker, model weights, robot connection and camera calibration. Select `--prompt tron2` for fixed arms or `--prompt tron2-mobile --motion-backend limx` for the wheeled base. The default is the earlier `v1`. The motion backend defaults to `move-j`. For LimX previews use `--prompt tron2 --motion-backend limx`.
 

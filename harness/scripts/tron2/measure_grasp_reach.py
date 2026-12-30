@@ -35,9 +35,9 @@ ATTITUDES = ((90, 0), (90, 180), (60, 0), (45, 0), (30, 0), (0, 0))
 POS_M, ANG_RAD = 0.0001, np.deg2rad(0.02)
 
 
-def initialize(root):
+def initialize(root, calibration=None):
     global ik
-    bundle = root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json"
+    bundle = calibration or root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json"
     ik = Tron2EndpointIK(Tron2Calibration(bundle, root))
 
 
@@ -246,7 +246,7 @@ def yaw_report(args):
     grid = product(*planes, [i / 100 for i in (*range(30, 65, 2), 65)],
                    [i / 100 for i in range(5, 31, 5)], [90], [0])
     jobs = ((*key, start, openings) for key in dict.fromkeys(chain(targets, grid)))
-    with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args.calibration_root,)) as pool:
+    with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args.calibration_root, args.calibration)) as pool:
         rows = list(pool.map(yaw_sample, jobs, chunksize=6))
     return dict(start_rad=start, openings=openings, roll_deg=0, bounds_rad=_OEM_BOUNDS_RAD,
                 wrist_budget_rad=WRIST_BUDGET_RAD, scope="201236 Mink + MoveJ self-collision", rows=rows)
@@ -254,6 +254,7 @@ def yaw_report(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--calibration", type=Path, help="Override the legacy fixed-arm bundle")
     p.add_argument("--calibration-root", type=Path, default=Path.home()/"tron2_camera_calibration")
     p.add_argument("--table-z", type=float, default=-.480)
     p.add_argument("--power", type=int, default=18)
@@ -271,7 +272,7 @@ def main():
         return
     jobs = [(arm, attitude, args.table_z, args.power, args.seed, args.neighbors)
             for arm, attitude in product(("left", "right"), ATTITUDES)]
-    with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args.calibration_root,)) as pool:
+    with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args.calibration_root, args.calibration)) as pool:
         rows = [row for block in pool.map(scan, jobs) for row in block]
     for r in rows:
         print(r["side"], r["offset_mm"], r["pitch"], r["yaw"], r["kind"], r["section"], r["ranges_cm"])

@@ -219,6 +219,8 @@ def _sensor_agent() -> None:
                     continue
                 if not continuous and not stationary(earliest, latest, joints):
                     continue
+                # The incoming frame and its CameraInfo have both been checked above.
+                frame_id = wrist_topics[name].get("canonical_frame_id", frame_id)
                 wrist_depth[name] = {
                     "image": {"stamp_ns": stamp, "frame_id": frame_id, "width": message.width,
                               "height": message.height, "step": message.step, "encoding": message.encoding,
@@ -306,9 +308,15 @@ def _sensor_agent() -> None:
             selected, selected_states, depth_info, joints = found
             images = {}
             for name, (stamp, message) in selected.items():
+                frame = message.header.frame_id
+                if name in config.get("color_frames", {}):
+                    expected, canonical = config["color_frames"][name]
+                    if frame != expected:
+                        raise ValueError(f"Unexpected {name} optical frame")
+                    frame = canonical
                 images[name] = {
                     "stamp_ns": stamp,
-                    "frame_id": message.header.frame_id,
+                    "frame_id": frame,
                     "data_b64": base64.b64encode(bytes(message.data)).decode("ascii"),
                 }
                 if name == "depth":
@@ -363,8 +371,28 @@ def _connection(profile_path: Path) -> tuple[list[str], str, int, dict]:
             raise ValueError("The selected profile's SSH identity file is missing")
         command.extend(["-o", "IdentitiesOnly=yes", "-i", str(identity)])
     command.append(host)
-    topics = dict(_CAMERA_SETUP)
+    topics = dict(_CAMERA_SETUP, color=dict(_COLOR_TOPICS),
+                  wrist_depth={key: dict(fields) for key, fields in _WRIST_DEPTH_TOPICS.items()})
+    if "color_topic" in camera:
+        topics["color"]["head"] = camera["color_topic"]
     topics["joints"] = settings.get("joint_topic", camera.get("joint_state_topic", topics["joints"]))
+    def apply(target, mapping):
+        if not isinstance(mapping, dict):
+            raise ValueError("Expected a camera topic mapping")
+        for key, value in mapping.items():
+            if key not in target:
+                raise ValueError(f"Unknown camera topic {key}")
+            if isinstance(target[key], dict):
+                apply(target[key], value)
+            elif isinstance(value, str) and value and not any(ch.isspace() for ch in value):
+                target[key] = value
+            else:
+                raise ValueError(f"Invalid camera topic {key}")
+
+    topics["color_frames"] = dict.fromkeys(_COLOR_TOPICS)
+    apply(topics, camera.get("topics", {}))
+    for name, spec in topics["wrist_depth"].items():
+        spec["canonical_frame_id"] = _WRIST_DEPTH_FRAMES[name]
     return command, ros_setup, domain, topics
 
 
@@ -474,15 +502,20 @@ def _capture_command(calibration, profile_path, timeout_s, max_camera_skew_ms, *
         raise ValueError("Live timeout must be in (0, 60] s and camera skew in (0, 200] ms")
     command, ros_setup, domain, topics = _connection(profile_path)
     settings = {
-        "joints": topics["joints"], "color_topics": _COLOR_TOPICS,
+        "joints": topics["joints"], "color_topics": topics.get("color", _COLOR_TOPICS),
         "timeout_s": timeout_s, "camera_skew_ns": int(max_camera_skew_ms * 1_000_000),
         "state_skew_ns": int(_MAX_STATE_SKEW_MS * 1_000_000),
         "joint_names": sorted({joint for name in _COLOR_TOPICS for joint, _ in calibration.cameras[name].ros_to_urdf}),
         "continuous": continuous, "color_only": color_only,
     }
+    settings["color_frames"] = {
+        name: (expected, calibration.cameras[name].frame_id)
+        for name, expected in topics.get("color_frames", {}).items() if expected
+    }
     if not color_only:
         settings.update(
-            topics, wrist_depth=_WRIST_DEPTH_TOPICS, wrist_depth_max_bytes=_MAX_WRIST_DEPTH_BYTES,
+            {k: topics[k] for k in _CAMERA_SETUP}, wrist_depth=topics.get("wrist_depth", _WRIST_DEPTH_TOPICS),
+            wrist_depth_max_bytes=_MAX_WRIST_DEPTH_BYTES,
             rgb_depth_skew_ns=int(_MAX_HEAD_DEPTH_SKEW_MS * 1_000_000),
             wrist_depth_skew_ns=int(_MAX_WRIST_DEPTH_SKEW_MS * 1_000_000),
         )

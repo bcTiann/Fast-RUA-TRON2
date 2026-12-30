@@ -75,6 +75,7 @@ def summary(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("episodes", type=Path, nargs="+")
+    parser.add_argument("--calibration", type=Path, help="Override the legacy fixed-arm bundle")
     parser.add_argument("--calibration-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=32)
@@ -136,7 +137,7 @@ def main():
                         solve_ms=round(1000*self._ik.seconds, 4), total_ms=round(1000*total, 4))
 
     root = args.calibration_root
-    cal = Tron2Calibration(root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json", root)
+    cal = Tron2Calibration(args.calibration or root / "sp_vision/data/final_calibration_20261209/calibration_bundle.json", root)
     solver = TimedIK(cal)
     search = AlternativeSearch(cal, _SDK_FROM_RUA_TOOL, workers=args.workers)
     session = Replay(solver, search)

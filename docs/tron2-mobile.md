@@ -13,22 +13,31 @@ cd Fast-RUA-TRON2
 ./harness/scripts/tron2/setup.sh --check
 ```
 
-首次安装使用 Python 3.12 和仓库的依赖清单，按固定版本下载并核验 40 个碰撞网格和 1 个用于离线回归的 URDF。该 URDF 不替代设备标定引用的机器人模型。再次加 `--check` 时只用本地缓存。两种方式都会加载移动提示词和控制接口，离线预览 45° 转弯，不会打开相机、连接机器人、登录推理机或启动模型。无需 Tron2 Studio、Codex 工作目录、独立的 tron2-drive 命令或共享文件锁。
+首次安装使用 Python 3.12 和仓库的依赖清单，按固定版本下载并核验 40 个碰撞网格和 1 个用于离线回归的 URDF。该 URDF 不替代设备标定引用的机器人模型。再次加 `--check` 时只用本地缓存。两种方式都会核验 206 和 560 的参考桌面记录和三路相机零关节变换，加载移动提示词和控制接口，离线预览 45° 转弯，不会打开相机、连接机器人、登录推理机或启动模型。无需 Tron2 Studio、Codex 工作目录、独立的 tron2-drive 命令或共享文件锁。
 
 ## 2. 配置自己的机器人
 
-可以对照[206 和 560 实测标定及采集配置](../harness/config/tron2-reference/)。这些文件不会自动加载。每台设备使用自己的标定和连接地址。
+在控制电脑上创建一份本机配置。下面的复制命令会保留已有文件。
 
-| 位置 | 需要准备的内容 |
+```bash
+cp -n harness/config/tron2.example.json harness/config/tron2.local.json
+```
+
+编辑 [样例](../harness/config/tron2.example.json) 的本机副本，将示例域名、设备编号和路径替换成实际值。文件已被 Git 忽略。不要把 SSH 私钥、密码或令牌放进配置。只需在控制电脑上保存这份文件。运行脚本、桌面标定、准备姿态和看板都支持 `--config /absolute/path/to/file.json` 或 `TRON2_CONFIG`。命令行参数优先。多台机器建议各留一份文件，给运行入口和看板指定同一份。
+
+| 配置项 | 填写方式 |
 |---|---|
-| 控制电脑 | [设备配置样例](../harness/config/tron2.profile.example.json)中的主控地址、端口和 ROS 2 相机 SSH 配置。将样例另存到仓库外，按实际环境修改。已有可用的 robot_profile.json 可直接沿用。 |
-| 两端 | 同版本标定工具和数据。标定根目录下保留 `sp_vision/calibration.py`、`configs/` 下的 head_config.json、wrist_left_config.json 和 wrist_config.json、它们引用的 URDF、标定包及其引用的内外参。控制器编号取自标定包的 `robot_accid`。 |
-| 控制电脑或 Linux | 匹配设备的 LimX 双臂规划程序。Mac 端用 `TRON2_PREVIEW_DIR` 指定目录，或在 Linux 端设置 `TRON2_LIMX_PLANNER`。厂商程序需自行准备。 |
-| Linux 推理机 | 按[部署指南](tron2.md)配置独立 Python 环境、模型和 SAM3。可用自己的 SSH 别名替换默认的 `wA800`，通过 `--remote-repo` 和 `--remote-venv` 指定相对远端用户主目录的路径。 |
+| `robot` | 主控地址、SDK 端口、与相机标定一致的 `accid`。移动底盘另有状态端口 `status_port` 和轮组中心到双臂基座的前向偏移 `pivot_m`，单位为米。示例几何与制动参数来自 560，换机需复核。 |
+| `camera` | 设置 ROS 2 主机 SSH 别名、环境脚本和域编号。预先验证 SSH 主机密钥和无交互登录。沿用原有设备配置时，可删除整个 `robot` 和 `camera` 段，改用 `calibration.profile` 指向原有 robot_profile.json。 |
+| `calibration.root` | 目录内需有 `sp_vision/configs/` 下的三个相机配置和对应 URDF。若关节映射和几何一致，可用仓库内的 [tron2-reference](../harness/config/tron2-reference/)。FK 代码已内置。 |
+| `calibration.bundle` | 指向本机设备实测 calibration_bundle.json，保留引用的三组内外参相对路径。在 Linux 上放同一套文件，并在 `inference.remote_calibration_root`、`inference.remote_calibration` 分别指定 Linux 上的配置根和标定包。参考测量仅供离线校验。 |
+| `inference` | Linux SSH 目标、仓库、任务 Python 虚拟环境和模型。repo、venv 相对 Linux 用户主目录或使用绝对路径。标定路径与 out 相对各自仓库或使用绝对路径。可配置 api_base、sam3_url 和 bridge_port。按[部署指南](tron2.md#单卡部署--single-gpu-deployment)另行准备模型与 SAM3。 |
+| `planner` | Linux 模式使用 `mode=qemu` 和 `remote_script` 指向兼容的 movep.sh。Apple Silicon 使用 `mode=mac` 和 `preview_dir` 指向已安装的预览环境。厂商程序需另备。允许运动的 Linux 规划任务在录像和连接 SDK 之前检查脚本存在及 Bash 语法，仍需确认依赖和规划结果。 |
+| `dashboard.port` | 本机看板端口，默认 8501。用 `./harness/scripts/tron2/dashboard.sh` 同步记录并查看，`--local` 仅回看本仓库的记录。 |
 
-默认控制端标定根目录为 `~/tron2_camera_calibration`，推理端为仓库下的 `output/fast_rua/tron2_real/calibration`。设备配置默认位于控制端根目录的 `sp_vision/configs/robot_profile.json`。两端默认移动标定包相对路径为 `sp_vision/data/final_calibration_20261230_560/calibration_bundle.json`。
+`camera.topics` 支持按需覆盖单条话题。三个彩色话题在 `color` 下，采集与录像共用。彩色光学帧别名可通过 `color_frames` 下的同名键指定。头部深度与关节话题为 `depth`、`depth_info`、`extrinsics`、`joints`。双腕在 `wrist_depth.left_wrist` 和 `wrist_depth.right_wrist` 下，支持 `depth`、`depth_info`、`extrinsics` 和 `frame_id`。仅在光学坐标定义相同且命名不同的情况下映射帧名。
 
-其他设备请给下面两条命令都传入 `--profile`、`--calibration-root`、`--calibration`，并给第二条命令加上 `--remote-calibration-root`、`--remote-calibration`。使用各自机器上的路径。控制器、双臂和相机标定应属于同一台设备。底盘的几何和制动参数来自 560，换机需重新核对。
+已有部署不创建本机配置即可沿用原命令。旧默认值为控制端 `~/tron2_camera_calibration`、推理端 `output/fast_rua/tron2_real/calibration`、移动标定相对路径 `sp_vision/data/final_calibration_20261230_560/calibration_bundle.json`。仍可单独指定 `--profile`、`--calibration-root`、`--calibration`、`--remote-calibration-root` 和 `--remote-calibration`。
 
 ## 3. 真机只读验收
 
@@ -37,7 +46,7 @@ cd Fast-RUA-TRON2
 ```bash
 ./harness/scripts/tron2/run.sh calibrate-table --prompt tron2-mobile
 ./harness/scripts/tron2/run.sh run --check \
-  --worker-host wA800 --model qwen --prompt tron2-mobile \
+  --prompt tron2-mobile \
   --motion-backend limx --grasp-offset-mm 30 --max-turns 50 \
   --instruction 'Use robot.state(), look at the table and measure a visible object. Report the result.'
 ```

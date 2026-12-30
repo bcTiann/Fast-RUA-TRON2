@@ -5,17 +5,18 @@ from threading import Event, Lock
 from time import monotonic
 
 from .mobile_chassis import Chassis
-from .mobile_drive import RoboCasaDrive
+from .mobile_drive import PIVOT, RoboCasaDrive
+from .deployment import port
 
 
 class MobileBase:
     @classmethod
-    def load(cls, calibration, client, host):
+    def load(cls, calibration, client, host, *, status_port=8888, pivot_m=PIVOT):
         robot_id = calibration.provenance["robot_accid"]
         if not robot_id.startswith("DACH_TRON2B_") or client.accid != robot_id:
             raise ValueError("Mobile base and calibration robot IDs differ")
-        chassis = Chassis(client, host)
-        return cls(RoboCasaDrive(chassis.run), chassis.cancelled.set)
+        chassis = Chassis(client, host, port(status_port))
+        return cls(RoboCasaDrive(chassis.run, pivot_m=pivot_m), chassis.cancelled.set)
 
     def __init__(self, controller, stop):
         self.controller = controller
