@@ -1,0 +1,13 @@
+{
+  "robot": {
+    "host": "controller.example.invalid",
+    "port": 5000
+  },
+  "camera": {
+    "ros2_ssh": {
+      "host": "sensor.example.invalid",
+      "ros_setup": "/opt/ros/foxy/setup.bash",
+      "ros_domain_id": 0
+    }
+  }
+}

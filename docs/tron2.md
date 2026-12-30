@@ -2,6 +2,8 @@
 
 `tron2` 分支沿用官方提交 `172d879` 的 Harness。TRON2 与 Franka、URAI 并列。适配代码来自原 CaP-X 工作区，保留了 [MIT 许可](../harness/src/rua_harness/real/tron2/LICENSE)。沿用上游推理循环、视觉库和训练目录。模型代码隔离在 TRON2 上另支持 Bubblewrap。
 
+移动版请先看[新克隆安装、设备配置和协作流程](tron2-mobile.md)。
+
 ## 从哪里开始
 
 | 要查看的内容 | 入口 |
@@ -16,16 +18,10 @@
 
 ## 本地检查
 
-在仓库根目录运行。启动脚本使用 Mac 已缓存的 Python 3.12 和 uv 依赖。下面两条命令不会连接机器人。
+首次运行 `./harness/scripts/tron2/setup.sh` 准备 Python 3.12 依赖、碰撞网格和测试 URDF。以下命令检查本地安装并运行离线测试，不连接机器人。首次安装测试依赖时需要网络。实测标定包、下载的机器人资产、录像和桌面标定不纳入 Git。
 
 ```bash
-./harness/scripts/tron2/run.sh run --help
-python3 harness/scripts/tron2/fetch_mujoco_assets.py --check
-```
-
-新环境可先用 `uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requirements.txt python -V` 准备依赖。缺少碰撞网格时可去掉检查命令的 `--check` 下载清单指定的文件。实测标定包、网格、录像和桌面标定不纳入 Git。
-
-```bash
+./harness/scripts/tron2/setup.sh --check
 PYTHONPATH=harness/src uv run --no-project --python 3.12 \
   --with-requirements harness/config/tron2.requirements.txt \
   --with pytest --with mink==1.1.0 --with daqp python -m pytest -q harness/tests/test_tron2*.py
@@ -36,20 +32,40 @@ PYTHONPATH=harness/src uv run --no-project --python 3.12 \
 Mac 负责三路 RGB-D、SDK、录像和桌面标定。Linux 负责加载本分支的提示词、运行模型对话与 Python 单元、测量和请求路径预览。预览可在 Mac 本地完成。只在 Mac 修改提示词不会改变 Linux 看到的内容。
 
 1. Mac 默认从 `~/tron2_camera_calibration` 读取相机标定。桌面保存在本仓库的 `output/fast_rua/tron2_table.json`。挪动底座或桌子后运行 `./harness/scripts/tron2/run.sh calibrate-table` 更新，下次任务生效。
-2. 启动任务前，Linux 必须有相同的分支内容。默认工作目录是 SSH 别名 `A100` 的 `~/Fast-RUA-TRON2`（其他主机使用 `--worker-host`），可用 `--remote-repo` 指定相对主目录的其他路径。Linux 的独立 Python 环境由 `--remote-venv` 指定，默认 `fast-rua-runtime/python`。
+2. 启动任务前，Linux 必须有相同的分支内容。默认工作目录是 SSH 别名 `wA800` 的 `~/Fast-RUA-TRON2`（其他主机使用 `--worker-host`），可用 `--remote-repo` 指定相对主目录的其他路径。Linux 的独立 Python 环境由 `--remote-venv` 指定，默认 `fast-rua-runtime/python`。
 3. Linux 需要对应的相机标定包，使用 `--remote-calibration-root` 指定目录。Mac 默认优先使用本机的 ARM64 预览环境 `~/.local/share/tron2-limx-arm64`。未安装时使用 Linux 侧的 LimX 规划器，位于工作目录的同级 `RoboDojo-TRON2/env/robot_manager/tron2_arm/movep.sh`，也可用 `TRON2_LIMX_PLANNER` 指定。模型网关、SAM3 和模型服务需单独运行。
 4. 先用只读模式验证。下方命令会连接相机和模型，禁用运动。实际任务需要去掉 `--check` 并传入具体任务指令。
 
 ```bash
 ./harness/scripts/tron2/run.sh run --check \
   --prompt tron2 --motion-backend limx --grasp-offset-mm 30 \
-  --images-max 20 --max-turns 50 \
+  --max-turns 50 --record \
   --instruction 'Observe the scene and describe the objects on the table.'
 ```
 
 历史对照可用 `--prompt v1`、`v2`、`v2-a`。为复现实验，省略该选项仍使用 v1。六章版本请明确传入 `--prompt tron2`。
 
-回合记录写入 Linux 工作目录下的 `output/fast_rua/tron2_real/`。看板在同一目录树读取记录。Mac 加 `--record` 时，录像保存到本机 `output/fast_rua/tron2_recordings/<episode>/recording.mp4`。使用默认的 `A100` 主机时只在本机保存录像，其他主机仍会收到录像副本。
+当前固定双臂部署使用 `wA800` 同机运行 Harness、Qwen 27B 和 SAM3。Mac 直接执行原来的 `run.sh run`，启动前会检查模型和分割服务，不需要另开模型转发。使用 `--prompt tron2` 时省略 `--images-max`，当前网关会协商 96 张和增量传图。显式传入 20 则仍限制为 20 张。
+
+- wA800 的 `~/Fast-RUA-TRON2/output/fast_rua/tron2_real/<episode>/` 保存工作记录、原始快照和测量结果。六章提示词由 wA800 加载。
+- Mac 上的 `local.fast-rua.wa800.sync` 通过独立 SSH 连接同步看板数据和最新 RGB 图，写入 `output/fast_rua/tron2_wa800/<episode>/`。同步断开后自动重连，不影响任务进程。
+- Mac 的 `local.fast-rua.wa800.viewer` 登录时启动。打开 [真机看板](http://127.0.0.1:8502) 跟随新回合。使用 `--record` 时，Mac 在结束或正常中断后生成 `output/fast_rua/tron2_recordings/<episode>/recording.mp4`，无需上传，切到“回合录像”即可观看。
+
+## 移动底盘与可选停发联动
+
+`tron2-mobile` 的底盘代码随本仓库安装。使用对应设备的 `--profile`、`--calibration` 和 `--remote-calibration`，先执行 `calibrate-table --prompt tron2-mobile` 保存本机桌面高度。每台移动版按自己的编号和标定包核对记录。速度积分、制动距离和转向补偿基于已测试的移动版，其他设备应先验证。固定双臂不走这条路径。
+
+- [mobile_drive.py](../harness/src/rua_harness/real/tron2/mobile_drive.py) 把任务坐标转换为底盘分段运动。
+- [mobile_odometry.py](../harness/src/rua_harness/real/tron2/mobile_odometry.py) 用速度反馈估计位移并决定何时制动。
+- [mobile_chassis.py](../harness/src/rua_harness/real/tron2/mobile_chassis.py) 通过已有的官方 SDK 客户端收发指令。[mobile_bridge.py](../harness/src/rua_harness/real/tron2/mobile_bridge.py) 管理单次任务的取消状态。
+
+**单独运行无需 GUI、外部底盘脚本或共享目录。** 若需让操作员中断自动行驶，在启动移动任务和 GUI 前为两者提供同一个随机的 `TRON2_STOP_TOKEN`，例如在启动两者的同一 shell 中执行 `export TRON2_STOP_TOKEN="$(openssl rand -hex 32)"`。不要提交密钥。跨电脑时将同一密钥分别配置到两个进程，在 GUI 电脑用 `ssh -N -L 127.0.0.1:48736:127.0.0.1:48736 user@bridge-host` 连接运行真机桥的电脑。可用 `TRON2_STOP_PORT` 更换本地端口。保持桥只监听回环地址。
+
+启用后，已有的移动任务 HTTP 桥在该端口接受 `POST /drive/stop`，请求带 `Authorization: Bearer <TRON2_STOP_TOKEN>` 和 JSON 对象 `{"robot_id":"<完整设备编号>"}`。停发密钥无法调用运动或相机接口。回复 `sending: false` 表示本次任务不会再发送底盘速度，不保证车轮已停。未收到确认时应检查自动控制端。
+
+**停止与恢复。** 收到联动停止或手动接管请求后，当前移动任务不再下发新的底盘、双臂或夹爪动作。已交给 SDK 的动作可能继续执行。联动不控制升降柱、其他控制源或独立的固定双臂任务，不能替代硬件急停。确认停稳、旧任务结束且现场安全后，手动重新执行原来的 `run.sh run --prompt tron2-mobile ...` 即可从当前姿态开启新任务。旧任务不会续跑，无需解锁或重启设备。
+
+**English.** Mobile driving runs inside Fast-RUA with the existing SDK client. GUI integration is optional. Set the same random stop token in both processes and forward the loopback port over SSH for a remote operator. A paired stop or takeover blocks new base, arm and gripper commands for this mobile episode. It cannot retract accepted commands, confirm standstill or control the lift. Once safe, start a new episode from the current pose. There is no persistent lock.
 
 ## 按回合切换模型
 
@@ -73,7 +89,7 @@ PYTHONPATH=harness/src ~/fast-rua-runtime/python/bin/python -m rua_harness.real.
 
 ## 单卡部署 / Single GPU deployment
 
-工作站通过 SSH 直接访问 Linux 推理机。同一台 Linux 主机运行 Harness、网关、vLLM、SAM3 和回看看板。只将端口绑定到回环地址。录制文件及回合目录可能含相机图像和配置，请保持私有。
+工作站通过 SSH 直接访问 Linux 推理机。同一台 Linux 主机运行 Harness、网关、vLLM 和 SAM3，看板运行在 Mac。只将端口绑定到回环地址。录制文件及回合目录可能含相机图像和配置，请保持私有。
 
 1. 将此分支放在 Linux 的 `~/Fast-RUA-TRON2`，将 uv 放在 `~/.local/bin` 或 PATH。在两端都执行上面的模型下载检查。示例使用 Python 3.12。
 2. 在 Linux 仓库根目录准备独立环境。根据任务后端安装可选的 IK 依赖。将自己的标定数据放在 Linux 仓库的 `output/fast_rua/tron2_real/calibration/` 下，保留 Mac 标定根目录里的 `sp_vision/` 相对布局。换用其他标定文件名时，同时提供 `--calibration` 和 `--remote-calibration`。无需向 Linux 复制机器人登录凭据。
@@ -100,15 +116,13 @@ CUDA_VISIBLE_DEVICES=0 ./harness/scripts/tron2/start_sam3.sh
 ```
 
 ```bash
-~/fast-rua-runtime/web/bin/python -m streamlit run harness/scripts/tron2/fast_rua_dashboard.py \
-  --server.address=127.0.0.1 --server.port=8501 --server.headless=true
-# On the Mac, then open http://127.0.0.1:8502
-ssh -N -L 127.0.0.1:8502:127.0.0.1:8501 A100
+# Mac 看板由 launchd 管理
+open http://127.0.0.1:8502
 ```
 
 [可选 A100 启动器](../harness/scripts/tron2/start_a100.sh) 面向预先安装的 vLLM 0.32.0+cu129、CUDA 12.9、Fast-RUA-27B-RL 和 Qwen3.8-27B-DFlash2。需要自备环境脚本 `CAPX_A100_SERVING_ENV`，导出 `FAST_RUA_DEPLOY_ROOT` 和 `FAST_RUA_RUNTIME` 两个绝对路径，分别指向部署根目录和 vLLM Python 环境。模型放入部署根目录的 `models/`。单卡示例为 `bash harness/scripts/tron2/start_a100.sh 0 47851`，双卡用 `0,1`。单卡采用 10 GiB KV 缓存、65,536 上下文和单并发。显存占用取决于版本及输入，请在开始任务前检查模型和 SAM3 的健康状态。
 
-LimX 后端需要自备兼容的离线规划程序。仓库只提供调用适配器。没有该程序时先用默认后端运行只读检查。请勿提交个人标定、录制内容、SSH 配置或厂商二进制文件。
+LimX 后端需要自备兼容的离线规划程序。仓库只提供调用适配器。移动任务要求 LimX 后端。没有离线规划器时可先用 `setup.sh --check` 检查本地依赖。请勿提交个人标定、录制内容、SSH 配置或厂商二进制文件。
 
 ### Linux 模型代码隔离
 

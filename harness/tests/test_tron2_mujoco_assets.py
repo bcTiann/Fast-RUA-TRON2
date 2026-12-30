@@ -50,8 +50,34 @@ class MujocoAssetsTest(TestCase):
     def test_shipped_manifest_covers_the_pinned_robot_xml(self):
         commit, entries = installer._manifest(installer._ASSET_DIR)
         self.assertEqual(commit, "9939c22e69d27653ec0ba8a505859a2903dd1a71")
-        self.assertEqual(len(entries), 40)
-        self.assertEqual(sum(entry.size_bytes for entry in entries), 52_520_360)
+        meshes = [entry for entry in entries if entry.folder == "meshes"]
+        self.assertEqual(len(meshes), 40)
+        self.assertEqual(sum(entry.size_bytes for entry in meshes), 52_520_360)
+        self.assertEqual([entry.name for entry in entries if entry.folder == "urdf"], ["robot_grasper.urdf"])
+
+    def test_urdf_install_and_offline_verification(self):
+        self.mesh_dir.mkdir()
+        for name, data in _FILES.items():
+            (self.mesh_dir / name).write_bytes(data)
+        source = b"<robot/>"
+        self.payload["urdf"] = {"size_bytes": len(source), "sha256": hashlib.sha256(source).hexdigest()}
+        self.write_manifest()
+        target = self.asset_dir / "urdf/robot_grasper.urdf"
+        with patch.object(installer._OPENER, "open", return_value=BytesIO(source)) as open_:
+            with self.assertRaisesRegex(ValueError, "urdf missing"):
+                installer.install_assets(self.asset_dir, check=True)
+            open_.assert_not_called()
+            self.assertEqual(installer.install_assets(self.asset_dir), (3, 1))
+            self.assertEqual(installer.install_assets(self.asset_dir, check=True), (3, 0))
+            self.assertEqual(target.read_bytes(), source)
+            target.write_bytes(b"existing")
+            with self.assertRaisesRegex(ValueError, "left in place"):
+                installer.install_assets(self.asset_dir)
+            self.assertEqual(target.read_bytes(), b"existing")
+        open_.assert_called_once_with(
+            f"https://raw.githubusercontent.com/limxdynamics/tron2-robot-description/{_COMMIT}/"
+            "tron2a/DACH_TRON2A/urdf/robot_grasper.urdf", timeout=installer._TIMEOUT_SEC,
+        )
 
     def test_downloads_only_missing_mesh_from_pinned_location(self):
         self.mesh_dir.mkdir()

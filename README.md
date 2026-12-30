@@ -7,7 +7,7 @@
 
 **本仓库是 [@bcTiann](https://github.com/bcTiann) 独立维护的非官方社区适配版。** 它将 [Fast-RUA](https://github.com/roboterax/Fast-RUA) 接入逐际动力 TRON2 双臂机器人。模型发布与训练资料请参阅上游项目。
 
-[部署与只读验收](docs/tron2.md) · [机器人接口](harness/prompts/tron2/03_api.md) · [任务提示词](harness/prompts/tron2/)
+[移动底盘快速开始](docs/tron2-mobile.md) · [部署与只读验收](docs/tron2.md) · [机器人接口](harness/prompts/tron2/03_api.md) · [任务提示词](harness/prompts/tron2/)
 
 ## 相比上游，改动在哪里？
 
@@ -17,7 +17,9 @@
 harness/
 ├── config/tron2.requirements.txt       # Mac 端依赖
 ├── prompts/tron2/                     # 六章提示词与机器人接口说明
+├── prompts/tron2-mobile/              # 移动版六章提示词
 ├── scripts/tron2/
+│   ├── setup.sh                       # 安装依赖、校验网格、离线试跑
 │   ├── run.sh                         # 从 Mac 启动任务
 │   ├── start_a100.sh                  # 启动 vLLM 推理服务
 │   ├── start_sam3.sh                  # 启动 SAM3 分割服务
@@ -40,12 +42,13 @@ harness/
 │           ├── observer.py            # 用分割和深度估算三维位置
 │           ├── ik.py                  # 关节逆解
 │           ├── limx_motion.py         # LimX 运动请求
+│           ├── mobile_*.py            # 移动会话、坐标、底盘控制与反馈
 │           ├── bridge.py              # Mac 端与真机通信
 │           └── recording.py           # 任务录像
 └── tests/test_tron2_*.py              # TRON2 回归测试
 ```
 
-上游已有的 Python 文件只改了两个。[kernel/host.py](harness/src/rua_harness/kernel/host.py) 为缺少 Landlock 的 Linux 主机增加可选的 Bubblewrap 隔离方式，只作用于 TRON2 模型代码，继续使用 seccomp。[real/__init__.py](harness/src/rua_harness/real/__init__.py) 只补充了一行模块说明。
+传图优化涉及 [runtime/llm.py](harness/src/rua_harness/runtime/llm.py) 和 [vision/sam3_client.py](harness/src/rua_harness/vision/sam3_client.py)。[kernel/host.py](harness/src/rua_harness/kernel/host.py) 为缺少 Landlock 的 Linux 主机增加可选的 Bubblewrap 隔离方式，只作用于 TRON2 模型代码，继续使用 seccomp。[real/__init__.py](harness/src/rua_harness/real/__init__.py) 只补充了一行模块说明。
 
 ## 模型说“测量橘子”时，系统做了什么？
 
@@ -60,15 +63,15 @@ harness/
 安装 [uv](https://docs.astral.sh/uv/) 后，先在本地检查命令行入口。以下命令不会连接机器人。
 
 ```bash
-git clone https://github.com/bcTiann/Fast-RUA-TRON2.git
+git clone --branch tron2 https://github.com/bcTiann/Fast-RUA-TRON2.git
 cd Fast-RUA-TRON2
-uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requirements.txt python -V
+./harness/scripts/tron2/setup.sh
 ./harness/scripts/tron2/run.sh run --help
 ```
 
-按照[部署指南](docs/tron2.md)配置 Linux 任务环境、模型权重、真机连接和相机标定。使用六章提示词需指定 `--prompt tron2`，省略时沿用早期的 `v1`。运动后端默认为 `move-j`，使用 LimX 预览时指定 `--prompt tron2 --motion-backend limx`。
+按照[部署指南](docs/tron2.md)配置 Linux 任务环境、模型权重、真机连接和相机标定。固定双臂六章提示词用 `--prompt tron2`，移动双臂用 `--prompt tron2-mobile --motion-backend limx`，省略时沿用早期的 `v1`。运动后端默认为 `move-j`，使用 LimX 预览时指定 `--prompt tron2 --motion-backend limx`。
 
-**首次连接真机请使用 `run --check`**，该模式只观察并禁用运动。去掉 `--check` 后，程序可以向真机发送机械臂和夹爪指令。
+**首次连接真机请使用 `run --check`**，该模式只观察并禁用运动。去掉 `--check` 后，程序能向真机下发双臂、夹爪及移动版底盘指令。
 
 ## 来源与许可
 
@@ -85,7 +88,7 @@ uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requi
 
 **Unofficial community integration by [@bcTiann](https://github.com/bcTiann).** This project connects [Fast-RUA](https://github.com/roboterax/Fast-RUA) to a physical LimX TRON2 dual-arm robot. It is maintained independently of the Fast-RUA authors and LimX Dynamics.
 
-[Deployment guide (Chinese)](docs/tron2.md) · [Robot API](harness/prompts/tron2/03_api.md) · [Task prompts](harness/prompts/tron2/)
+[Mobile setup](docs/tron2-mobile.md) · [Deployment guide (Chinese)](docs/tron2.md) · [Robot API](harness/prompts/tron2/03_api.md) · [Task prompts](harness/prompts/tron2/)
 
 ## What changed from upstream?
 
@@ -95,7 +98,9 @@ Starting from [Fast-RUA `172d879`](https://github.com/roboterax/Fast-RUA/tree/17
 harness/
 ├── config/tron2.requirements.txt       # Mac dependencies
 ├── prompts/tron2/                     # Six prompt chapters and robot API
+├── prompts/tron2-mobile/              # Mobile prompt chapters
 ├── scripts/tron2/
+│   ├── setup.sh                       # Install, verify meshes and preview offline
 │   ├── run.sh                         # Launch a task from the Mac
 │   ├── start_a100.sh                  # Start vLLM inference
 │   ├── start_sam3.sh                  # Start SAM3 segmentation
@@ -118,12 +123,13 @@ harness/
 │           ├── observer.py            # Estimate 3D positions from masks and depth
 │           ├── ik.py                  # Inverse kinematics
 │           ├── limx_motion.py         # LimX motion requests
+│           ├── mobile_*.py            # Session, transforms, base control and feedback
 │           ├── bridge.py              # Mac-side robot communication
 │           └── recording.py           # Episode recording
 └── tests/test_tron2_*.py              # TRON2 regression tests
 ```
 
-Only two existing Python files changed. [kernel/host.py](harness/src/rua_harness/kernel/host.py) optionally launches TRON2 model code inside Bubblewrap on Linux hosts without Landlock. The worker still applies seccomp. [real/__init__.py](harness/src/rua_harness/real/__init__.py) adds a documentation entry only.
+Image transfer changes touch [runtime/llm.py](harness/src/rua_harness/runtime/llm.py) and [vision/sam3_client.py](harness/src/rua_harness/vision/sam3_client.py). [kernel/host.py](harness/src/rua_harness/kernel/host.py) optionally launches TRON2 model code inside Bubblewrap on Linux hosts without Landlock. The worker still applies seccomp. [real/__init__.py](harness/src/rua_harness/real/__init__.py) adds a documentation entry only.
 
 ## How one observation works
 
@@ -138,15 +144,15 @@ The tested setup runs Fast-RUA 27B and SAM3 on **one 80 GB A100**. The Mac conne
 With [uv](https://docs.astral.sh/uv/) installed, run this local CLI check. It does not connect to a robot.
 
 ```bash
-git clone https://github.com/bcTiann/Fast-RUA-TRON2.git
+git clone --branch tron2 https://github.com/bcTiann/Fast-RUA-TRON2.git
 cd Fast-RUA-TRON2
-uv run --no-project --python 3.12 --with-requirements harness/config/tron2.requirements.txt python -V
+./harness/scripts/tron2/setup.sh
 ./harness/scripts/tron2/run.sh run --help
 ```
 
-Follow the [deployment guide](docs/tron2.md) to set up the Linux worker, model weights, robot connection and camera calibration. For the six-part prompts, select `--prompt tron2`. The default is the earlier `v1`. The motion backend defaults to `move-j`. For LimX previews use `--prompt tron2 --motion-backend limx`.
+Follow the [deployment guide](docs/tron2.md) to set up the Linux worker, model weights, robot connection and camera calibration. Select `--prompt tron2` for fixed arms or `--prompt tron2-mobile --motion-backend limx` for the wheeled base. The default is the earlier `v1`. The motion backend defaults to `move-j`. For LimX previews use `--prompt tron2 --motion-backend limx`.
 
-**First hardware check** — Use `run --check` for observation with motion disabled. Omitting `--check` allows physical arm and gripper commands.
+**First hardware check** — Use `run --check` for observation with motion disabled. Omitting `--check` allows physical arm, gripper and mobile base commands.
 
 ## Credits and licenses
 

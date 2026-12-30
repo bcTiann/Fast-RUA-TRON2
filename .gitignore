@@ -24,3 +24,9 @@ datasets/
 /harness/src/rua_harness/assets/tron2/*/meshes/
 /harness/src/rua_harness/assets/tron2/*/urdf/
 MUJOCO_LOG.TXT
+
+# Local operator configuration. The example file stays tracked.
+/harness/config/tron2.profile.json
+/robot_profile.json
+/.env
+/.env.local

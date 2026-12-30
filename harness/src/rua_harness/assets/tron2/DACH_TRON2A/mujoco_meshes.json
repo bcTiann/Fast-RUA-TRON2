@@ -7,6 +7,10 @@
     "robot_xml_path": "tron2a/DACH_TRON2A/xml/robot_grasper.xml",
     "robot_xml_sha256": "dc4dffe0c6067822adb26a8319e13913a470a10bec0a096f9e15345e1f2147f7"
   },
+  "urdf": {
+    "size_bytes": 39486,
+    "sha256": "a6be63bb75bea45d221341d9eb7adaf3ec9c052b5b3573ebf0d1bd4ee26ca7c1"
+  },
   "meshes": {
     "base_2_Link.STL": {
       "size_bytes": 796884,
